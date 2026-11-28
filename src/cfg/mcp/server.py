@@ -2,6 +2,8 @@
 """MCP server for cfgit."""
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import Field
@@ -35,10 +37,57 @@ def _mcp_missing_message() -> str:
     return f"{base}\nFix: pip install 'cfgit[mcp]'  (mcp 2.0 is not yet supported; the extra pins mcp<2)"
 
 
+INSTRUCTIONS = """\
+cfgit versions live database records (Mongo documents / Postgres rows) like git: every write
+goes through a drift-guarded, transactional path and becomes a history version you can diff,
+promote and restore. The database stays the source of truth; nothing here edits it raw.
+
+Addressing: records are "collection:id". Refs: =live (what the database holds now), =HEAD
+(last recorded version), @<seq>, tag:<name>, or an oid prefix. `env` picks the database from
+.cfg.toml and defaults to "dev": pass env explicitly for anything else, and confirm with the
+user before writing to a production env.
+
+Every tool returns {status, code, message, data, state, next}. `status` ("ok" | "dirty" |
+"error" | "commit_unknown" | ...) and `state` are authoritative: a refusal is a normal result
+(status "dirty"/"error"), not an MCP error. MCP-level errors only mean bad arguments (unknown
+or missing arguments are rejected). `next` explains a refusal: `next.actions` are ready tool
+calls ({tool, args}); `next.commands` are the same in CLI spelling. An action marked
+"writes": true changes data: preview it with dry_run and confirm with the user before running
+it. Writes to an env marked needs_approval carry a `warnings` entry: get the user's go first.
+A plain string that looks like a date on a new field is stored as text and comes back with a
+`warnings` entry; send {"$date": ...} for a date. This server is pinned to the .cfg.toml it
+started with; leave config_file unset.
+
+Workflow:
+1. cfg_status (drift: changed_outside_cfgit = someone wrote outside cfgit), cfg_diff to look.
+2. Partial edits: cfg_set (dotted paths, `field+=`/`field-=` for arrays). It recomputes from
+   live atomically, so no read is needed.
+3. Whole-document edits: cfg_show(ref="=live") -> edit that doc -> cfg_commit(doc_json,
+   expected_live_oid=<oid from show>). Commit REPLACES the record; a doc missing fields is
+   refused (fields_removed) unless allow_remove_fields=true.
+4. Values keep their stored type only as Extended JSON: {"$date": "...Z"}, {"$numberDecimal":
+   "1.50"}, {"$oid": "..."}. cfg_show and cfg_export emit it; a plain ISO string over a stored
+   date is refused (type_change_blocked) rather than silently changing the type.
+5. Preview before writing: dry_run=true on cfg_commit / cfg_set / cfg_import / cfg_promote /
+   cfg_rm / cfg_restore / cfg_adopt writes nothing and shows the delta plus the records and
+   code (file:line) that reference the record. cfg_impact(record, doc_json=<proposed doc>)
+   gives the full impact report (risk, references, optional LLM narration) before a write;
+   without doc_json it compares two stored refs (by default the drift, =HEAD to =live).
+6. Drift: accept it with cfg_adopt, or discard it with cfg_restore(record, ref="=HEAD",
+   discard_drift=true) (the discarded doc is kept in history).
+7. Releases: cfg_tag a rollback point, cfg_promote(from_env, to_env, record or tag) to copy
+   recorded versions between envs, cfg_restore(tag=...) to roll back.
+8. A stale_base result means another write landed first: re-read and redo your edit (cfg_set:
+   just rerun). commit_unknown means the database lost the commit acknowledgement: check
+   cfg_log for the seq in data.records before retrying.
+Always pass a real `message`: it is the history entry's reason.
+"""
+
+
 def _mcp() -> Any:
     if FastMCP is None:
         raise ModuleNotFoundError(_mcp_missing_message())
-    return FastMCP("cfgit")
+    return FastMCP("cfgit", instructions=INSTRUCTIONS)
 
 
 mcp = _mcp()
@@ -46,7 +95,7 @@ mcp = _mcp()
 
 @mcp.tool()
 def cfg_whoami(
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -56,7 +105,7 @@ def cfg_whoami(
 
 @mcp.tool()
 def cfg_init(
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -67,7 +116,7 @@ def cfg_init(
 @mcp.tool()
 def cfg_status(
     record: Annotated[str | None, Field(description="Optional collection:id to scope to one record; omit for all tracked records.")] = None,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -79,7 +128,7 @@ def cfg_status(
 def cfg_doctor(
     record: Annotated[str | None, Field(description="Optional collection:id to scope to one record; omit for all tracked records.")] = None,
     large_field_bytes: Annotated[int, Field(description="Byte threshold above which a field is flagged as oversized.")] = 20000,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -105,13 +154,13 @@ def cfg_import(
     message: Annotated[str, Field(description="Human-readable commit/operation message.")] = "initial import",
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
     allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type, e.g. an ISO string (logged). Off by default; send dates as {\"$date\": ...} instead.")] = False,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
     """Start tracking live records (record or all_records), or restore documents from a
     `cfg_export` artifact via from_export (writes them back through the drift-guarded bulk-commit
-    path; set dry_run=true to preview)."""
+    path). dry_run=true previews either form (would_import / per-record delta) without writing."""
     return _call(
         "import",
         {
@@ -133,7 +182,7 @@ def cfg_import(
 @mcp.tool()
 def cfg_export(
     record: Annotated[str | None, Field(description="Optional collection:id to export one record; omit to export every configured collection.")] = None,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -148,7 +197,7 @@ def cfg_diff(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")],
     a: Annotated[str, Field(description="Left ref (default =HEAD). Refs: =HEAD, =live, @<seq>, or an oid prefix.")] = "=HEAD",
     b: Annotated[str, Field(description="Right ref (default =live). Refs: =HEAD, =live, @<seq>, or an oid prefix.")] = "=live",
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -167,21 +216,26 @@ def cfg_impact(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")],
     a: Annotated[str, Field(description="Left ref (default =HEAD). Refs: =HEAD, =live, @<seq>, or an oid prefix.")] = "=HEAD",
     b: Annotated[str, Field(description="Right ref (default =live). Refs: =HEAD, =live, @<seq>, or an oid prefix.")] = "=live",
+    doc_json: Annotated[dict[str, Any] | str | None, Field(description="A proposed full document you have not written yet. The report then compares =live to it (impact before the write). Omit to compare two stored refs.")] = None,
     use_llm: Annotated[bool, Field(description="Add LLM narration of the change (sends the redacted diff to the configured provider; needs its API key and [connections].share_with_ai).")] = False,
     provider: Annotated[str | None, Field(description="Override the AI provider (claude, openai, gemini); defaults to [connections].ai_provider.")] = None,
     model: Annotated[str | None, Field(description="Override the provider model id.")] = None,
     against: Annotated[list[str] | str | None, Field(description="Scope narration to these related records (collection:id, repeatable or comma-separated) instead of the whole system.")] = None,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
-    """Analyze the system impact of a record change; add use_llm for provider-backed narration."""
+    """What a change touches: changed paths, risk, other records that mention this id, and
+    file:line places code reads it (collection code_refs). Default compares =HEAD to =live
+    (drift). Pass doc_json (a proposed full document) to see the impact of a change BEFORE
+    writing it. use_llm adds provider narration (opt-in)."""
     return _call(
         "impact",
         {
             "record": record,
             "a": a,
             "b": b,
+            "doc": doc_json,
             "use_llm": use_llm,
             "provider": provider,
             "model": model,
@@ -196,20 +250,23 @@ def cfg_impact(
 @mcp.tool()
 def cfg_commit(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")],
-    doc_json: Annotated[str, Field(description="The full document to commit, as a JSON object or JSON string.")],
-    message: Annotated[str, Field(description="Human-readable commit/operation message.")] = "",
+    doc_json: Annotated[dict[str, Any] | str, Field(description="The FULL document (object or JSON string): commit replaces the whole record. Start from cfg_show ref=\"=live\" (Extended JSON) and edit that. For a partial edit use cfg_set.")],
+    message: Annotated[str, Field(description="Why you are making this change (stored in history).", min_length=1)],
+    expected_live_oid: Annotated[str | None, Field(description="`oid` from the cfg_show ref=\"=live\" you edited. If live changed since, the commit refuses with stale_base instead of overwriting the newer change. Required; pass null only when you deliberately overwrite without reading.")],
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
     allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type, e.g. an ISO string (logged). Off by default; send dates as {\"$date\": ...} instead.")] = False,
-    expected_live_oid: Annotated[str | None, Field(description="The live oid you read (cfg_show ref =live) before building doc_json. If live changed since, the commit refuses with stale_base instead of overwriting the newer change. Recommended for read-modify-write.")] = None,
+    allow_remove_fields: Annotated[bool, Field(description="Allow the commit to delete top-level fields live has but doc_json leaves out. Off by default: a partial doc is refused with state fields_removed.")] = False,
     branch: Annotated[str | None, Field(description="Commit to this branch instead of main (branch commit; does not mutate runtime).")] = None,
     dry_run: Annotated[bool, Field(description="Preview the change and return the would-be result without writing anything.")] = False,
     no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
-    """Commit a full document. Set dry_run=true to preview the field-level delta vs live and
-    get back state="would_commit" without writing (main-branch, single record)."""
+    """Replace a record with a full document (drift-guarded, versioned). Read it first with
+    cfg_show ref="=live", edit that doc, and pass its oid as expected_live_oid. dry_run=true
+    returns state="would_commit" with the field-level delta, the records and code that
+    reference this record, and writes nothing (main branch only)."""
     return _call(
         "commit",
         {
@@ -218,6 +275,7 @@ def cfg_commit(
             "message": message,
             "allow_secret": allow_secret,
             "allow_type_change": allow_type_change,
+            "allow_remove_fields": allow_remove_fields,
             "expected_live_oid": expected_live_oid,
             "branch": branch,
             "dry_run": dry_run,
@@ -233,15 +291,16 @@ def cfg_commit(
 def cfg_bulk_commit(
     items: Annotated[
         list[dict[str, Any]] | dict[str, Any] | str,
-        Field(description="Records to commit as one batch: a list of {record, doc}, a {collection:id: doc} map, or a JSON string of either."),
+        Field(description="Records to commit as one batch: a list of {record, doc}, a {collection:id: doc} map, or a JSON string of either. Each doc is a FULL document."),
     ],
-    message: Annotated[str, Field(description="Human-readable commit/operation message.")] = "",
+    message: Annotated[str, Field(description="Why you are making this change (stored in history).", min_length=1)],
+    allow_remove_fields: Annotated[bool, Field(description="Allow docs to delete top-level fields live has. Off by default: any partial doc refuses the whole batch with state fields_removed.")] = False,
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
     allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type, e.g. an ISO string (logged). Off by default; send dates as {\"$date\": ...} instead.")] = False,
     branch: Annotated[str | None, Field(description="Commit to this branch instead of main.")] = None,
     dry_run: Annotated[bool, Field(description="Preview the change and return the would-be result without writing anything.")] = False,
     no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -259,6 +318,7 @@ def cfg_bulk_commit(
         {
             "items": items,
             "message": message,
+            "allow_remove_fields": allow_remove_fields,
             "allow_secret": allow_secret,
             "allow_type_change": allow_type_change,
             "branch": branch,
@@ -275,27 +335,29 @@ def cfg_bulk_commit(
 def cfg_set(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")],
     assignments: Annotated[
-        dict[str, Any] | list[dict[str, Any]] | str,
+        dict[str, Any] | list[dict[str, Any] | str] | str,
         Field(
             description=(
-                "Edits as a dotted-path→value map (e.g. {\"enabled\": true, \"retry.max\": 3}),"
-                " a list of {field, value, op} objects (op: set | append | remove), or a JSON string."
-                " List edits in a map: {\"orgs+=\": \"abc\"} appends if absent, {\"orgs-=\": \"abc\"} removes every match."
+                "Edits as a dotted-path→value map (e.g. {\"enabled\": true, \"retry.max\": 3}; preferred),"
+                " a list of {field, value, op} objects (op: set | append | remove) or of \"field=value\" strings,"
+                " or one \"field=value other=value\" string (each value is read as JSON when it parses, else as text)."
+                " List edits in a map: {\"orgs+=\": \"abc\"} appends if absent, {\"orgs-=\": \"abc\"} removes every match;"
+                " a list value applies to each element. Dates/decimals as Extended JSON ({\"$date\": ...})."
             )
         ),
     ],
-    message: Annotated[str, Field(description="Human-readable commit/operation message.")] = "",
+    message: Annotated[str, Field(description="Why you are making this change (stored in history).", min_length=1)],
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
     allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type, e.g. an ISO string (logged). Off by default; send dates as {\"$date\": ...} instead.")] = False,
     dry_run: Annotated[bool, Field(description="Preview the change and return the would-be result without writing anything.")] = False,
     no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
-    """Edit scalar fields of a record in place. `assignments` is a mapping of dotted-path →
-    value (e.g. {"enabled": true, "retry.max": 3}). Routes through the drift-guarded commit
-    path — never a raw write. Set dry_run=true to preview without writing."""
+    """Partial edit: set fields by dotted path, append to / remove from arrays. Computed from
+    the current live doc atomically (no read needed; a concurrent write returns stale_base, just
+    rerun). Drift-guarded and versioned. dry_run=true previews the delta and references."""
     return _call(
         "set",
         {
@@ -318,7 +380,7 @@ def cfg_log(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")],
     limit: Annotated[int, Field(description="Max number of history entries to return.")] = 20,
     since: Annotated[str | None, Field(description="Only entries recorded at/after this ISO date/time, or a relative 7d / 12h.")] = None,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -336,7 +398,7 @@ def cfg_log(
 @mcp.tool()
 def cfg_recent_history(
     limit: Annotated[int, Field(description="Max number of recent commits to return across all records.")] = 50,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -353,12 +415,14 @@ def cfg_recent_history(
 @mcp.tool()
 def cfg_show(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")],
-    ref: Annotated[str, Field(description="Which version to show: =HEAD, =live, @<seq>, or an oid prefix.")] = "HEAD",
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    ref: Annotated[str, Field(description="Which version: =HEAD (last recorded), =live (what the database has now), @<seq>, tag:<name>, or an oid prefix.")] = "=HEAD",
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
-    """Show a record's stored document at a given ref."""
+    """A record's document at a ref, as Extended JSON ({"$date": ...}, {"$numberDecimal": ...},
+    {"$oid": ...}) so it can be edited and sent back to cfg_commit unchanged in type. `oid` is
+    that version's hash: pass it as cfg_commit's expected_live_oid when ref is =live."""
     return _call(
         "show",
         {"record": record, "ref": ref},
@@ -371,12 +435,12 @@ def cfg_show(
 @mcp.tool()
 def cfg_add(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. feature_flags:new_router.")],
-    doc_json: Annotated[str, Field(description="The new document, as a JSON object or JSON string. The id field and live_when values are filled in.")],
-    message: Annotated[str, Field(description="Human-readable commit/operation message.")] = "",
+    doc_json: Annotated[dict[str, Any] | str, Field(description="The new document (object or JSON string). The id field and live_when values are filled in. Dates/decimals as Extended JSON.")],
+    message: Annotated[str, Field(description="Why you are creating this record (stored in history).", min_length=1)],
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
     dry_run: Annotated[bool, Field(description="Validate and return the would-be version without writing anything.")] = False,
     no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -402,15 +466,15 @@ def cfg_add(
 def cfg_promote(
     from_env: Annotated[str, Field(description="Source environment to copy from, e.g. dev.")],
     to_env: Annotated[str, Field(description="Target environment to write to, e.g. prod. Its identity, permissions and validation apply.")],
+    message: Annotated[str, Field(description="Why you are promoting (stored in the target's history).", min_length=1)],
     record: Annotated[str | None, Field(description="Record address as collection:id. Omit when promoting a tag.")] = None,
-    ref: Annotated[str, Field(description="Source version: =live (default), @<seq>, tag:<name>, or an oid prefix.")] = "=live",
+    ref: Annotated[str, Field(description="Source version: =live (default; refused with source_drifted if the source was changed outside cfgit), =HEAD, @<seq>, tag:<name>, or an oid prefix.")] = "=live",
     tag: Annotated[str | None, Field(description="Promote every record carrying this tag in the source env (preflighted batch).")] = None,
-    message: Annotated[str, Field(description="Human-readable reason for the promotion.")] = "",
     dry_run: Annotated[bool, Field(description="Return the field-level diff against the target and the impact, without writing.")] = False,
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
     allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type (logged). Off by default.")] = False,
     no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
     """Copy a record's version (or every record with a tag) from one env to another through the
@@ -438,16 +502,16 @@ def cfg_promote(
 @mcp.tool()
 def cfg_rm(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. feature_flags:old_flag.")],
-    message: Annotated[str, Field(description="Human-readable reason for the deletion.")] = "",
-    dry_run: Annotated[bool, Field(description="Show what would be deleted and which records reference it, without writing.")] = False,
-    force: Annotated[bool, Field(description="Delete even if other records mention this id. Off by default.")] = False,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    message: Annotated[str, Field(description="Why you are deleting it (stored in history).", min_length=1)],
+    dry_run: Annotated[bool, Field(description="Preview: state would_delete, or blocked_by_references with what references it. Writes nothing.")] = False,
+    force: Annotated[bool, Field(description="Delete even if other records or code mention this id. Off by default.")] = False,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
     """Delete a record's live doc and record a tombstone version carrying the last doc.
-    Refuses (state=blocked_by_references) when other records mention the id, unless force.
-    cfg_restore with record + ref "@<seq>" brings it back."""
+    Refuses (state=blocked_by_references, also on dry_run) when other records or code
+    (code_refs) mention the id, unless force. cfg_restore with record + ref "@<seq>" brings it back."""
     return _call(
         "rm",
         {"record": record, "message": message, "dry_run": dry_run, "force": force},
@@ -461,13 +525,16 @@ def cfg_rm(
 def cfg_adopt(
     record: Annotated[str | None, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")] = None,
     all_records: Annotated[bool, Field(description="Adopt drift for every tracked record instead of a single one.")] = False,
-    message: Annotated[str, Field(description="Human-readable commit/operation message.")] = "adopt drift",
+    message: Annotated[str, Field(description="Why you are accepting this change (stored in history).", min_length=1)] = "adopt drift",
+    dry_run: Annotated[bool, Field(description="Preview: each drifted record's change from =HEAD to =live (state would_adopt). Writes nothing.")] = False,
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
-    """Fold an out-of-band live change into cfgit history (record or all_records)."""
+    """Accept an out-of-band live change: record the current live doc as a new version
+    (record or all_records). Inspect it first with cfg_diff(a="=HEAD", b="=live"). To throw the
+    change away instead, use cfg_restore(record, ref="=HEAD", discard_drift=true)."""
     return _call(
         "adopt",
         {
@@ -475,6 +542,7 @@ def cfg_adopt(
             "all_records": all_records,
             "message": message,
             "allow_secret": allow_secret,
+            "dry_run": dry_run,
         },
         config_file=config_file,
         env=env,
@@ -490,7 +558,7 @@ def cfg_restore(
     ] = None,
     ref: Annotated[
         str | None,
-        Field(description="Restore this record to this ref (=HEAD, @<seq>, or an oid prefix)."),
+        Field(description="Restore this record to this ref (=HEAD, @<seq>, tag:<name>, or an oid prefix)."),
     ] = None,
     as_of: Annotated[
         str | None,
@@ -502,16 +570,20 @@ def cfg_restore(
     ] = None,
     dry_run: Annotated[
         bool,
-        Field(description="Preview the change and return the would-be result without writing anything."),
+        Field(description="Preview (record or system): what would be restored, with field-level changes for a single record. Writes nothing."),
     ] = False,
     message: Annotated[
         str,
-        Field(description="Human-readable commit/operation message."),
+        Field(description="Why you are restoring (stored in history).", min_length=1),
     ] = "restore",
+    discard_drift: Annotated[
+        bool,
+        Field(description="Single record only: overwrite a live doc that was changed outside cfgit (otherwise it refuses with changed_outside_cfgit). The discarded doc is kept in the history entry's meta.discarded_drift."),
+    ] = False,
     no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
     config_file: Annotated[
         str | None,
-        Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd."),
+        Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1."),
     ] = None,
     env: Annotated[
         str,
@@ -525,7 +597,10 @@ def cfg_restore(
         ),
     ] = None,
 ) -> dict[str, Any]:
-    """Restore a record (or the whole system) to a prior version by ref, tag, or point in time."""
+    """Restore one record (record + ref) or the whole system (tag or as_of) to a prior version,
+    through the drift-guarded write path. A system restore never deletes: records created after
+    the target point are reported (not_in_tag / did_not_exist) and left live; use cfg_rm for them.
+    Preview with dry_run first."""
     return _call(
         "restore",
         {
@@ -535,6 +610,7 @@ def cfg_restore(
             "tag": tag,
             "dry_run": dry_run,
             "message": message,
+            "discard_drift": discard_drift,
             "no_validate": no_validate,
         },
         config_file=config_file,
@@ -545,10 +621,11 @@ def cfg_restore(
 
 @mcp.tool()
 def cfg_tag(
-    name: Annotated[str, Field(description="The tag name to apply.")],
+    name: Annotated[str, Field(description="A new tag name. A name already in use is refused unless force.")],
+    force: Annotated[bool, Field(description="Reuse an existing tag name (moves the rollback point to the current versions).")] = False,
     config_file: Annotated[
         str | None,
-        Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd."),
+        Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1."),
     ] = None,
     env: Annotated[
         str,
@@ -562,15 +639,16 @@ def cfg_tag(
         ),
     ] = None,
 ) -> dict[str, Any]:
-    """Label the current system state with a named tag for later restore."""
-    return _call("tag", {"name": name}, config_file=config_file, env=env, author=author)
+    """Label every record's current version with a tag: a rollback point for
+    cfg_restore(tag=...) and a release set for cfg_promote(tag=...)."""
+    return _call("tag", {"name": name, "force": force}, config_file=config_file, env=env, author=author)
 
 
 @mcp.tool()
 def cfg_branch_list(
     config_file: Annotated[
         str | None,
-        Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd."),
+        Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1."),
     ] = None,
     env: Annotated[
         str,
@@ -601,7 +679,7 @@ def cfg_branch_create(
     ] = None,
     config_file: Annotated[
         str | None,
-        Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd."),
+        Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1."),
     ] = None,
     env: Annotated[
         str,
@@ -630,7 +708,7 @@ def cfg_branch_delete(
     name: Annotated[str, Field(description="Name of the branch to delete.")],
     config_file: Annotated[
         str | None,
-        Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd."),
+        Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1."),
     ] = None,
     env: Annotated[
         str,
@@ -650,8 +728,8 @@ def cfg_branch_delete(
 
 @mcp.tool()
 def cfg_branch_diff(
-    range: Annotated[str, Field(description="Branch comparison range, e.g. 'main..feature' or a single branch name to compare against the default branch.")],
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    range: Annotated[str, Field(description="Branch comparison range as base..head, e.g. 'main..feature'.")],
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -663,7 +741,7 @@ def cfg_branch_diff(
 def cfg_branch_log(
     branch: Annotated[str, Field(description="Branch name to show history for.")],
     limit: Annotated[int, Field(description="Max number of commits to return.")] = 20,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -676,7 +754,7 @@ def cfg_pr_create(
     head: Annotated[str, Field(description="The source (head) branch containing the draft commits.")],
     message: Annotated[str, Field(description="Human-readable commit/operation message.")],
     base: Annotated[str, Field(description="The target (base) branch to merge into (defaults to the default branch, usually main).")] = "main",
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -693,7 +771,7 @@ def cfg_pr_create(
 @mcp.tool()
 def cfg_pr_list(
     status: Annotated[str | None, Field(description="Filter by PR status, e.g. 'open' or 'closed'; omit for all.")] = None,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -704,18 +782,19 @@ def cfg_pr_list(
 @mcp.tool()
 def cfg_pr_show(
     id: Annotated[str, Field(description="The pull request id (e.g. pr_abc123).")],
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
-    """Show a cfgit pull request: its branches, records, and per-record diff."""
+    """Show a cfgit pull request: its base/head branches, status and the records it touches.
+    Use cfg_branch_diff(range="<base>..<head>") for the field-level changes."""
     return _call("pr_show", {"id": id}, config_file=config_file, env=env, author=author)
 
 
 @mcp.tool()
 def cfg_pr_close(
     id: Annotated[str, Field(description="The pull request id (e.g. pr_abc123).")],
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -728,7 +807,7 @@ def cfg_pr_merge(
     id: Annotated[str, Field(description="The pull request id to merge.")],
     message: Annotated[str | None, Field(description="Human-readable commit/operation message.")] = None,
     no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -746,7 +825,7 @@ def cfg_pr_merge(
 
 @mcp.tool()
 def cfg_fsck(
-    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
@@ -820,7 +899,55 @@ def _call(
     author: str | None,
 ) -> dict[str, Any]:
     record = payload.get("record") if isinstance(payload, dict) else None
-    return actions.envelope(_call_inner, name, payload, config_file, env, author, record=record)
+    seen: dict[str, Any] = {}
+    result = actions.envelope(_call_inner, name, payload, config_file, env, author, seen, record=record, env_name=env)
+    engine = seen.get("engine")
+    if engine is not None and name in _WRITE_ACTIONS and not (isinstance(payload, dict) and payload.get("dry_run")):
+        env_cfg = engine.config.envs[engine.env]
+        if env_cfg.needs_approval:
+            # nothing in MCP can approve on the user's behalf: make every write to such an env say so
+            result.setdefault("warnings", []).append(
+                f"env {engine.env!r} is marked needs_approval: confirm with the user before writing here, "
+                "and preview with dry_run first"
+                + (" (identity mode is open, so this write is not attributed to a verified identity)"
+                   if env_cfg.identity.mode == "open" else "")
+            )
+    return result
+
+
+_WRITE_ACTIONS = {
+    "import", "commit", "bulk_commit", "set", "add", "rm", "promote", "adopt", "restore", "tag",
+    "pr_merge", "init",
+}
+
+
+def _startup_config() -> Path | None:
+    """The config this server process started with: CFG_CONFIG, else ./.cfg.toml or the
+    nearest parent's. None when there is none (then a tool call must name one)."""
+    from cfg.core.config import _resolve_config_path
+
+    try:
+        return _resolve_config_path(None)
+    except FileNotFoundError:
+        return None
+
+
+_PINNED_CONFIG = _startup_config()
+
+
+def _pinned(config_file: str | None) -> str | None:
+    """A tool call must not point the server at another .cfg.toml (and so at other
+    databases): one argument from a confused or prompt-injected agent would redirect every
+    write. Only the startup config is used unless the operator opts in."""
+    if config_file is None or _PINNED_CONFIG is None or os.environ.get("CFGIT_MCP_ALLOW_CONFIG_OVERRIDE") == "1":
+        return config_file
+    if Path(config_file).expanduser().resolve() != _PINNED_CONFIG:
+        raise ValueError(
+            f"this cfgit MCP server is pinned to {_PINNED_CONFIG}; config_file={config_file!r} is refused. "
+            "Omit config_file, or restart the server with CFG_CONFIG (or "
+            "CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1 to allow any config)."
+        )
+    return config_file
 
 
 def _call_inner(
@@ -829,9 +956,30 @@ def _call_inner(
     config_file: str | None,
     env: str,
     author: str | None,
+    seen: dict[str, Any] | None = None,
 ) -> tuple[Any, int]:
-    engine = actions.make_engine(ActionContext(config_file=config_file, env=env, author=author))
+    engine = actions.make_engine(ActionContext(config_file=_pinned(config_file), env=env, author=author))
+    if seen is not None:
+        seen["engine"] = engine
     return actions.run_named_action(name, engine, payload)
+
+
+def _forbid_unknown_arguments(server: Any) -> None:
+    """Reject arguments a tool does not declare instead of dropping them. FastMCP 1.x ignores
+    extras, so an agent passing `dry_run` to a tool without one (or `branch` to cfg_set) got a
+    real write while believing it previewed. Each tool's argument model is swapped for a strict
+    subclass and its advertised schema gains `additionalProperties: false`.
+    NOTE(#26): uses FastMCP 1.x internals; redo this when porting to the MCP 2.x SDK."""
+    from pydantic import ConfigDict
+
+    for tool in server._tool_manager._tools.values():
+        base = tool.fn_metadata.arg_model
+        strict = type(base.__name__, (base,), {"model_config": ConfigDict(**base.model_config, extra="forbid")})
+        tool.fn_metadata.arg_model = strict
+        tool.parameters = strict.model_json_schema(by_alias=True)
+
+
+_forbid_unknown_arguments(mcp)
 
 
 def main() -> None:

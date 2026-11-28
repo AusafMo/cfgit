@@ -7,6 +7,7 @@ import re
 import sys
 from typing import Any
 
+from cfg.core.diff import diff_values
 from cfg.core.engine import Engine, RecordRef, version_content
 from cfg.core.hashing import strip_for_hash
 from cfg.interfaces.actions import parse_record, to_json
@@ -32,12 +33,21 @@ def deterministic_overview(
     *,
     a: str = "=HEAD",
     b: str = "=live",
+    proposed: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """`proposed`: a document you have not written yet (Extended JSON allowed). The report then
+    compares `a` (pass =live) to it, so impact can be read before the write, not only after."""
     ref = parse_record(record)
     coll = engine.config.collection(ref.collection)
-    changes = engine.diff(ref, a, b)
     left = version_content(engine.resolve_ref(ref, a), coll)
-    right = version_content(engine.resolve_ref(ref, b), coll)
+    if proposed is not None:
+        doc = engine._with_record_identity(ref, engine.decode_doc(proposed), coll)
+        right = version_content({"doc": doc}, coll)
+        changes = diff_values(left, right)
+        b = "(proposed)"
+    else:
+        changes = engine.diff(ref, a, b)
+        right = version_content(engine.resolve_ref(ref, b), coll)
     paths = [str(change.get("path", "")) for change in changes]
     changed_values = _changed_string_values(changes)
     affected = _find_affected_records(engine, source=ref, values=[ref.record_id, *changed_values])
@@ -83,8 +93,9 @@ def overview(
     model: str | None = None,
     use_llm: bool = False,
     against: list[str] | None = None,
+    proposed: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    overview_data = deterministic_overview(engine, record, a=a, b=b)
+    overview_data = deterministic_overview(engine, record, a=a, b=b, proposed=proposed)
     if not use_llm:
         overview_data["llm"] = {"enabled": False}
         return overview_data
@@ -141,9 +152,11 @@ async def overview_with_optional_llm(
     model: str | None = None,
     use_llm: bool = False,
     against: list[str] | None = None,
+    proposed: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Async spelling of `overview`, kept for callers of the old plugin API."""
-    return overview(engine, record, a=a, b=b, provider=provider, model=model, use_llm=use_llm, against=against)
+    return overview(engine, record, a=a, b=b, provider=provider, model=model, use_llm=use_llm, against=against,
+                    proposed=proposed)
 
 
 def format_impact(data: dict[str, Any]) -> str:
@@ -405,7 +418,7 @@ def _deterministic_summary(
     risk_level: str,
 ) -> str:
     category_text = ", ".join(categories)
-    affected_text = f"{len(affected)} related record(s)" if affected else "no related records found by static scan"
+    affected_text = f"{len(affected)} related record(s)" if affected else "no related records"
     link_text = (
         f" Declared connection fields changed: {', '.join(item['field'] for item in declared_links)}."
         if declared_links

@@ -143,8 +143,9 @@ def test_actions_rm_blocks_on_references_unless_forced(monkeypatch: pytest.Monke
     result, code = actions.rm(engine, "demo:flag", message="x")
     assert result["state"] == "blocked_by_references" and code == actions.EXIT_DIRTY
     assert ("demo", "flag") in adapter.records
-    preview, _ = actions.rm(engine, "demo:flag", message="x", dry_run=True)
-    assert preview["state"] == "would_delete" and preview["blocked_by_references"] is True
+    preview, code = actions.rm(engine, "demo:flag", message="x", dry_run=True)
+    assert preview["state"] == "blocked_by_references" and preview["dry_run"] is True and code == actions.EXIT_DIRTY
+    assert actions.rm(engine, "demo:flag", message="x", dry_run=True, force=True)[0]["state"] == "would_delete"
     result, code = actions.rm(engine, "demo:flag", message="x", force=True)
     assert result["state"] == "deleted" and result["forced"] is True
 
