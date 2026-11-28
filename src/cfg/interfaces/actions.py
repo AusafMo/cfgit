@@ -132,6 +132,7 @@ def whoami(engine: Engine) -> tuple[dict[str, Any], int]:
         if remedy.open_mode_on_guarded_env(needs_approval=env.needs_approval, identity_mode=env.identity.mode)
         else None,
         "config_file": str(engine.config.path),
+        "write_concern_warning": _write_concern_warning(engine),
     }, EXIT_OK
 
 
@@ -194,7 +195,19 @@ def _env_warnings(engine: Engine) -> list[str]:
     warnings: list[str] = []
     if remedy.open_mode_on_guarded_env(needs_approval=env.needs_approval, identity_mode=env.identity.mode):
         warnings.append(remedy.OPEN_MODE_WARNING)
+    if (write_concern := _write_concern_warning(engine)) is not None:
+        warnings.append(write_concern)
     return warnings
+
+
+def _write_concern_warning(engine: Engine) -> str | None:
+    check = getattr(engine.adapter, "write_concern_warning", None)
+    if not callable(check):
+        return None
+    try:
+        return check()
+    except Exception:  # noqa: BLE001 - a warning probe must never break the command
+        return None
 
 
 def status(engine: Engine, record: str | None = None) -> tuple[list[Any], int]:
@@ -334,9 +347,12 @@ def commit(
         if removed:
             return _fields_removed([{"record": record, "fields": removed}]), EXIT_DIRTY
     on_branch = bool(branch and branch != engine.config.branches.default_branch)
-    if dry_run:
-        if on_branch:
-            raise ValueError("--dry-run is only supported on the main-branch commit path")
+    if dry_run and on_branch:
+        result = engine.branch_commit(
+            branch, parse_record(record), doc, message=message,
+            allow_secret=allow_secret, allow_type_change=allow_type_change, dry_run=True,
+        )
+    elif dry_run:
         result = engine.commit_preview(
             parse_record(record), doc, allow_secret=allow_secret, allow_type_change=allow_type_change
         )
@@ -541,7 +557,9 @@ def bulk_commit(
             return _fields_removed(offenders), EXIT_DIRTY
     if dry_run:
         if branch and branch != engine.config.branches.default_branch:
-            raise ValueError("--dry-run is only supported on the main-branch commit path")
+            result = engine.branch_commit_many(branch, parsed, message=message, allow_secret=allow_secret,
+                                               allow_type_change=allow_type_change, dry_run=True)
+            return result, bulk_commit_exit_code(result)
         return bulk_commit_preview(engine, parsed, allow_type_change=allow_type_change), EXIT_OK
     if branch and branch != engine.config.branches.default_branch:
         result = engine.branch_commit_many(
@@ -754,8 +772,8 @@ def branch_create(
     return engine.branch_create(name, from_branch=from_branch, message=message), EXIT_OK
 
 
-def branch_delete(engine: Engine, name: str) -> tuple[dict[str, Any], int]:
-    return engine.branch_delete(name), EXIT_OK
+def branch_delete(engine: Engine, name: str, *, dry_run: bool = False) -> tuple[dict[str, Any], int]:
+    return engine.branch_delete(name, dry_run=dry_run), EXIT_OK
 
 
 def branch_diff(engine: Engine, range_expr: str) -> tuple[dict[str, Any], int]:
@@ -782,8 +800,8 @@ def pr_close(engine: Engine, pr_id: str) -> tuple[dict[str, Any], int]:
     return engine.pr_close(pr_id), EXIT_OK
 
 
-def pr_merge(engine: Engine, pr_id: str, *, message: str | None = None) -> tuple[dict[str, Any], int]:
-    result = engine.pr_merge(pr_id, message=message)
+def pr_merge(engine: Engine, pr_id: str, *, message: str | None = None, dry_run: bool = False) -> tuple[dict[str, Any], int]:
+    result = engine.pr_merge(pr_id, message=message, dry_run=dry_run)
     if result.get("state") == "changed_outside_cfgit":
         result["hint"] = (
             "main has drift on this record. Discarding it (restore =HEAD --discard-drift) keeps this PR "
@@ -791,7 +809,7 @@ def pr_merge(engine: Engine, pr_id: str, *, message: str | None = None) -> tuple
             "re-committed on the branch from the adopted version and opened as a new PR."
         )
     # anything but a merge (stale, changed_outside_cfgit, ...) is a refusal: runtime unchanged
-    return result, EXIT_OK if result.get("state") == "merged" else EXIT_DIRTY
+    return result, EXIT_OK if result.get("state") in {"merged", "would_merge"} else EXIT_DIRTY
 
 
 def fsck(engine: Engine) -> tuple[dict[str, Any], int]:
@@ -1162,7 +1180,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             message=_blank_to_none(payload.get("message")),
         )
     if name == "branch_delete":
-        return branch_delete(engine, _required(payload, "name"))
+        return branch_delete(engine, _required(payload, "name"), dry_run=bool(payload.get("dry_run")))
     if name == "branch_diff":
         return branch_diff(engine, _required(payload, "range"))
     if name == "branch_log":
@@ -1181,7 +1199,8 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
     if name == "pr_close":
         return pr_close(engine, _required(payload, "id"))
     if name == "pr_merge":
-        return pr_merge(engine, _required(payload, "id"), message=_blank_to_none(payload.get("message")))
+        return pr_merge(engine, _required(payload, "id"), message=_blank_to_none(payload.get("message")),
+                        dry_run=bool(payload.get("dry_run")))
     if name == "fsck":
         return fsck(engine)
     if name == "impact":

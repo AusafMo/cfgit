@@ -76,7 +76,7 @@ class IdentityConfig:
 @dataclass(frozen=True)
 class ConnectionsConfig:
     enabled: bool = False
-    ai_provider: str = "openai"
+    ai_provider: str | None = None  # claude | openai | gemini; no silent default for where data goes
     share_with_ai: tuple[str, ...] = ()
     warn_level: str = "none"
     links: tuple[dict[str, Any], ...] = ()
@@ -353,7 +353,7 @@ def _load_notify(raw: Any, *, env_name: str) -> NotifyConfig | None:
 def _load_connections(data: dict[str, Any]) -> ConnectionsConfig:
     return ConnectionsConfig(
         enabled=bool(data.get("enabled", False)),
-        ai_provider=str(data.get("ai_provider", "openai")),
+        ai_provider=str(data["ai_provider"]) if data.get("ai_provider") else None,
         share_with_ai=tuple(str(x) for x in data.get("share_with_ai", ())),
         warn_level=str(data.get("warn_level", "none")),
         links=tuple(dict(item) for item in data.get("links", ())),

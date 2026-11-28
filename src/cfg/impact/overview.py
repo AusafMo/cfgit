@@ -102,6 +102,12 @@ def overview(
 
     allowed, reason = _llm_allowed(engine, record)
     provider_name = provider or engine.config.connections.ai_provider
+    if allowed and not provider_name:
+        # never pick a provider on the user's behalf: narration sends their data to it
+        allowed, reason = False, (
+            "no AI provider chosen: set [connections].ai_provider (claude, openai or gemini) in "
+            ".cfg.toml or pass --provider / provider"
+        )
     if not allowed:
         overview_data["llm"] = {
             "enabled": False,

@@ -227,3 +227,21 @@ def test_postgres_lost_ack_when_nothing_landed_raises_and_a_retry_is_safe(postgr
     assert scalar(f"""SELECT doc->>'v' FROM "{table}" WHERE id = '{REF_ID}'""") == "1"
     assert scalar(f"""SELECT count(*) FROM "{history}" WHERE record_id = '{REF_ID}'""") == 1
     assert engine.commit(RecordRef(table, REF_ID), {"id": REF_ID, "v": 2}, message="bump")["seq"] == 2
+
+
+def test_mongo_write_concern_warning_follows_the_connection_string() -> None:
+    uri = _local_test_uri(os.environ.get("CFGIT_TEST_MONGO_URI"))
+    if not uri:
+        pytest.skip("set CFGIT_TEST_MONGO_URI to a local replica set")
+    pytest.importorskip("pymongo")
+    from cfg.adapters.mongo import MongoAdapter
+
+    def adapter_for(u: str) -> MongoAdapter:
+        project = ProjectConfig(name="wc", path=Path("/tmp/.cfg.toml"), history=HistoryConfig(),
+                                collections=(CollectionConfig(name="flags", id_field="id"),),
+                                envs={"dev": EnvConfig(name="dev", database="mongo", uri=u, db="cfgit_wc_probe")})
+        return MongoAdapter(project=project, env_name="dev")
+
+    joiner = "&" if "?" in uri else "?"
+    assert "w:1" in adapter_for(f"{uri}{joiner}w=1").write_concern_warning()
+    assert adapter_for(f"{uri}{joiner}w=majority").write_concern_warning() is None

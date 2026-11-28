@@ -128,8 +128,9 @@ instructions on connect; the essentials:
   expected_live_oid=data.oid)`. `cfg_commit` replaces the record; a doc that drops fields
   is refused (`fields_removed`) unless `allow_remove_fields=true`. Keep Extended JSON
   values as they came from `cfg_show`.
-- Preview everything first: `dry_run=true` on `cfg_set`, `cfg_commit`, `cfg_bulk_commit`,
-  `cfg_import`, `cfg_promote`, `cfg_rm`, `cfg_restore`, `cfg_adopt`. Previews include
+- Preview everything first: `dry_run=true` on `cfg_set`, `cfg_commit`, `cfg_bulk_commit` (both
+  also on a branch), `cfg_import`, `cfg_promote`, `cfg_rm`, `cfg_restore`, `cfg_adopt`,
+  `cfg_pr_merge`, `cfg_branch_delete`. Previews include
   `impact` (referencing records and code). `cfg_impact(record, doc_json=<proposed doc>)`
   gives the full impact report for a change before you make it. Read `warnings` (e.g. a
   date sent as a plain string). `cfg_rm` previews return `blocked_by_references` when

@@ -88,3 +88,27 @@ def test_restore_dry_run_of_a_deleted_record_would_seed_it() -> None:
     assert result["results"][0]["state"] == "would_seed"
     assert {c["path"]: c["op"] for c in result["changes"]} == {"id": "add", "v": "add"}
     assert ("demo", "flag") not in adapter.records
+
+
+def test_llm_narration_never_picks_a_provider_on_its_own() -> None:
+    from dataclasses import replace
+
+    from cfg.core.config import ConnectionsConfig
+    from cfg.impact.overview import overview
+
+    engine, _ = _engine(records={("demo", "flag"): {"id": "flag", "v": 1}})
+    engine.import_records(None, message="seed")
+    engine.config = replace(engine.config, connections=ConnectionsConfig(share_with_ai=("*",)))
+    assert engine.config.connections.ai_provider is None
+    llm = overview(engine, "demo:flag", use_llm=True)["llm"]
+    assert llm["blocked"] is True and "ai_provider" in llm["reason"]
+
+
+def test_doctor_and_whoami_warn_about_a_primary_only_write_concern() -> None:
+    engine, adapter = _engine(records={("demo", "flag"): {"id": "flag"}})
+    adapter.write_concern_warning = lambda: "MongoDB acknowledges writes from the primary alone (w:1)"
+    report, _ = actions.status_report(engine)
+    assert any("w:1" in w for w in report["warnings"])
+    assert "w:1" in actions.whoami(engine)[0]["write_concern_warning"]
+    adapter.write_concern_warning = lambda: (_ for _ in ()).throw(RuntimeError("no privilege"))
+    assert actions.whoami(engine)[0]["write_concern_warning"] is None  # a failing probe stays quiet

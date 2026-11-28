@@ -12,8 +12,9 @@ Recommended agent flow:
 
 1. `cfg_status` (and `cfg_whoami` once, to confirm env, database and identity)
 2. `cfg_diff` if there is drift
-3. Preview the change: `dry_run=true` on `cfg_set` / `cfg_commit` / `cfg_promote` /
-   `cfg_rm` / `cfg_restore` / `cfg_import` / `cfg_adopt`. A preview writes nothing and
+3. Preview the change: `dry_run=true` on `cfg_set` / `cfg_commit` (also on a branch) /
+   `cfg_promote` / `cfg_rm` / `cfg_restore` / `cfg_import` / `cfg_adopt` / `cfg_pr_merge` /
+   `cfg_branch_delete`. A preview writes nothing and
    returns the field-level delta plus `impact`: the other records and the code
    (`file:line`, from the collection's `code_refs`) that reference the record. For the
    full report (risk level, categories, optional LLM narration) on a change you haven't

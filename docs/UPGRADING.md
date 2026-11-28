@@ -1,5 +1,16 @@
 # Upgrading
 
+## 0.6.0 → 0.6.1
+
+- **`cfg impact --llm` needs a provider you chose.** `[connections].ai_provider` no longer defaults
+  to `openai`; with neither it nor `--provider` / `provider` set, narration is refused with a
+  message saying how to set it. Add `ai_provider = "claude"` (or `openai` / `gemini`).
+- New previews: `cfg pr merge --dry-run` / `cfg_pr_merge(dry_run=true)` (state `would_merge`),
+  `cfg --branch <b> commit --dry-run` (single and `--bulk-from`), `cfg branch delete --dry-run`.
+- `cfg doctor --status`, `cfg init` and `cfg whoami` warn when MongoDB acknowledges writes from
+  the primary alone (w:1), because a failover can roll back a write already reported as committed.
+- Missing database drivers name the fix for pip and for uvx.
+
 ## 0.5.x → 0.6.0
 
 No data or config migration. The change: impact analysis is part of `cfgit` now. `cfg impact`,

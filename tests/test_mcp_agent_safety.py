@@ -45,7 +45,7 @@ def test_unknown_arguments_are_rejected_not_dropped(mcp_engine) -> None:
                                  "message": "m", "branch": "draft"})
     assert adapter.records[("demo", "flag")]["enabled"] is False
     with pytest.raises(ToolError, match="Extra inputs"):
-        call(server, "cfg_pr_merge", {"id": "pr_x", "dry_run": True})
+        call(server, "cfg_pr_merge", {"id": "pr_x", "force": True})
 
 
 def test_every_tool_advertises_a_closed_schema(mcp_engine) -> None:
