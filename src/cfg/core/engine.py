@@ -7,6 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, time, timezone
 import fnmatch
+import hashlib
 import re
 import uuid
 from typing import Any, Callable, TypeVar
@@ -507,7 +508,8 @@ class Engine:
             if live is None and head is None:
                 state = "not_found"
             elif live is None:
-                state = "missing"
+                # a tombstone head means cfgit deleted it (`cfg rm`); otherwise it vanished out of band
+                state = "deleted" if head.get("op") == "delete" else "missing"
             elif head is None:
                 state = "new"
             elif live_oid != head_oid:
@@ -1065,6 +1067,106 @@ class Engine:
             },
         }
 
+    def add(
+        self,
+        ref: RecordRef,
+        doc: dict[str, Any],
+        *,
+        message: str,
+        allow_secret: bool = False,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Create a record: insert the live doc and record its first version (op "add") in one
+        transaction. Refuses if a live doc with this id exists. A record previously removed with
+        `cfg rm` can be added again; its history continues from the tombstone."""
+        self._authorize("add")
+        if not dry_run:
+            self._ensure_atomic("add")
+        message = _require_message(message)
+        coll = self.config.collection(ref.collection)
+        doc = self._new_record_doc(ref, self.decode_doc(doc), coll)
+        if self.adapter.get_record(ref.collection, ref.record_id) is not None:
+            raise ValueError(
+                f"{ref.collection}:{ref.record_id} already exists; change it with cfg commit / cfg set"
+            )
+        head = self.adapter.get_head(ref.collection, ref.record_id)
+        if head and head.get("op") != "delete":
+            raise ValueError(
+                f"{ref.collection}:{ref.record_id} has cfgit history but no live doc (deleted outside "
+                f"cfgit); bring a version back with cfg restore {ref.collection}:{ref.record_id} @<seq>"
+            )
+        expected_head = head.get("oid") if head else None
+        meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
+        entry = self._entry(ref, doc, coll, message=message, op="add", parent_oid=expected_head, meta=meta)
+        if dry_run:
+            return {"state": "would_add", "oid": entry["oid"], "doc": entry["doc"], "parent_oid": expected_head}
+        result = self.adapter.apply(
+            collection=ref.collection,
+            record_id=ref.record_id,
+            new_doc=doc,
+            entry=entry,
+            expected_head_oid=expected_head,
+            expected_live_oid=None,
+            make_head=True,
+            seed_missing=True,
+        )
+        return {"state": "added", "oid": result.oid, "seq": result.seq}
+
+    def rm(self, ref: RecordRef, *, message: str, dry_run: bool = False) -> dict[str, Any]:
+        """Delete a record's live doc and record a tombstone version (op "delete") carrying
+        the last doc, in one transaction. `cfg restore <record> @<seq>` re-inserts it."""
+        self._authorize("rm")
+        if not dry_run:
+            self._ensure_atomic("rm")
+        message = _require_message(message)
+        coll = self.config.collection(ref.collection)
+        live = self.adapter.get_record(ref.collection, ref.record_id)
+        if live is None:
+            raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
+        head = self.adapter.get_head(ref.collection, ref.record_id)
+        expected_head = head.get("oid") if head else None
+        expected_live = hash_doc(live, coll)
+        if head and expected_live != expected_head:
+            return {"state": "changed_outside_cfgit", "live_oid": expected_live, "head_oid": expected_head}
+        entry = self._entry(
+            ref, live, coll, message=message, op="delete", parent_oid=expected_head,
+            meta={"deleted_oid": expected_live},
+        )
+        # distinct from every content oid, so a tombstone head never matches a live doc
+        entry["oid"] = hashlib.sha256(f"delete:{expected_live}".encode()).hexdigest()
+        if dry_run:
+            return {"state": "would_delete", "last_oid": expected_live, "head_seq": head.get("seq") if head else None}
+        [result] = self.adapter.apply_many(
+            items=[
+                ApplyItem(
+                    collection=ref.collection,
+                    record_id=ref.record_id,
+                    new_doc=None,
+                    entry=entry,
+                    expected_head_oid=expected_head,
+                    expected_live_oid=expected_live,
+                    make_head=True,
+                    delete_live=True,
+                )
+            ]
+        )
+        return {"state": "deleted", "oid": result.oid, "seq": result.seq, "last_oid": expected_live}
+
+    def _new_record_doc(self, ref: RecordRef, doc: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
+        """The doc exactly as it will be stored: id field and `live_when` values filled in
+        (the adapter writes them anyway, so hashing them now keeps the new record clean), plus
+        any insert-time fields the adapter needs (e.g. a Mongo `_id` that is not ignored)."""
+        out = dict(doc)
+        if out.get(coll.id_field, ref.record_id) != ref.record_id:
+            raise ValueError(f"doc {coll.id_field}={out.get(coll.id_field)!r} does not match record id {ref.record_id!r}")
+        out[coll.id_field] = ref.record_id
+        for key, value in coll.live_when.items():
+            if key in out and out[key] != value:
+                raise ValueError(f"doc {key}={out[key]!r} would not be live (live_when expects {value!r})")
+            out[key] = value
+        prepare = getattr(self.adapter, "prepare_insert", None)
+        return prepare(ref.collection, out) if callable(prepare) else out
+
     def restore(self, ref: RecordRef, target_ref: str, *, message: str) -> dict[str, Any]:
         self._authorize("restore")
         self._ensure_atomic("restore")
@@ -1151,9 +1253,11 @@ class Engine:
     ) -> dict[str, Any]:
         coll = self.config.collection(ref.collection)
         live = self.adapter.get_record(ref.collection, ref.record_id)
-        if live is None and not seed_missing:
-            raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
         head = self.adapter.get_head(ref.collection, ref.record_id)
+        if live is None and not seed_missing:
+            if not (head and head.get("op") == "delete"):
+                raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
+            seed_missing = True  # restoring a version of a record `cfg rm` deleted re-inserts it
         expected_head = head.get("oid") if head else None
         expected_live = hash_doc(live, coll) if live is not None else None
         if live is not None and head and expected_live != expected_head:
@@ -1212,6 +1316,19 @@ class Engine:
                         "state": "changed_outside_cfgit",
                         "live_oid": expected_live,
                         "head_oid": expected_head,
+                    }
+                )
+                continue
+            if target.get("op") == "delete":
+                # the record was deleted at the target point; a system restore never deletes,
+                # so report it and leave the record as it is (use `cfg rm` to delete it)
+                results.append(
+                    {
+                        "collection": ref.collection,
+                        "record_id": ref.record_id,
+                        "state": "unchanged" if live is None else "deleted_at_target",
+                        "seq": target.get("seq"),
+                        "oid": target.get("oid"),
                     }
                 )
                 continue

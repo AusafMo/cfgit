@@ -603,6 +603,58 @@ def fsck(engine: Engine) -> tuple[dict[str, Any], int]:
     }, EXIT_OK
 
 
+def add(
+    engine: Engine,
+    record: str,
+    doc: dict[str, Any],
+    *,
+    message: str,
+    allow_secret: bool = False,
+    dry_run: bool = False,
+) -> tuple[dict[str, Any], int]:
+    return engine.add(parse_record(record), doc, message=message, allow_secret=allow_secret, dry_run=dry_run), EXIT_OK
+
+
+def rm(
+    engine: Engine,
+    record: str,
+    *,
+    message: str,
+    dry_run: bool = False,
+    force: bool = False,
+) -> tuple[dict[str, Any], int]:
+    """Delete a record with a tombstone in history. Runs the impact reference scan first
+    (when the cfgit-impact plugin is installed) and refuses if other records mention this id,
+    unless `force`."""
+    ref = parse_record(record)
+    if engine.adapter.get_record(ref.collection, ref.record_id) is None:
+        raise NoSuchConfig(record)
+    try:
+        from cfg_impact.overview import references
+    except ImportError:
+        refs = None
+    else:
+        refs = references(engine, record)
+    impact_info: dict[str, Any] = (
+        {"available": False, "note": "install cfgit-impact to check references before deleting"}
+        if refs is None
+        else {"available": True, "affected_records": refs}
+    )
+    if refs and not force and not dry_run:
+        return {
+            "state": "blocked_by_references",
+            "record": record,
+            "impact": impact_info,
+            "hint": "other records mention this id; update them first, or rerun with --force",
+        }, EXIT_DIRTY
+    result = engine.rm(ref, message=message, dry_run=dry_run)
+    result["impact"] = impact_info
+    if refs:
+        result["blocked_by_references" if dry_run and not force else "forced"] = True
+    code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
+    return result, code
+
+
 def impact(
     engine: Engine,
     record: str,
@@ -706,6 +758,23 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             allow_type_change=bool(payload.get("allow_type_change")),
             branch=_blank_to_none(payload.get("branch")),
             dry_run=bool(payload.get("dry_run")),
+        )
+    if name == "add":
+        return add(
+            engine,
+            _required(payload, "record"),
+            _doc(payload.get("doc")),
+            message=str(payload.get("message") or ""),
+            allow_secret=bool(payload.get("allow_secret")),
+            dry_run=bool(payload.get("dry_run")),
+        )
+    if name == "rm":
+        return rm(
+            engine,
+            _required(payload, "record"),
+            message=str(payload.get("message") or ""),
+            dry_run=bool(payload.get("dry_run")),
+            force=bool(payload.get("force")),
         )
     if name == "log":
         return log(engine, _required(payload, "record"), limit=int(payload.get("limit") or 20))

@@ -392,6 +392,8 @@ cfg commit --bulk-from <batch.json> -m "message"
 cfg commit --bulk-from <batch.json> --dry-run
 cfg set <record> field=value nested.field=value list+=item list-=item -m "message"
 cfg edit <record> -m "message"
+cfg add <record> --from <file.json> -m "message"
+cfg rm <record> -m "message" [--dry-run] [--force]
 cfg branch list
 cfg branch create <name> --from main
 cfg branch delete <name>
@@ -531,6 +533,8 @@ Tools include:
 - `cfg_commit`
 - `cfg_bulk_commit`
 - `cfg_set`
+- `cfg_add`
+- `cfg_rm`
 - `cfg_export`
 - `cfg_import`
 - `cfg_branch_list`
