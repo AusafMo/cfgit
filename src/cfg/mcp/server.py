@@ -397,6 +397,43 @@ def cfg_add(
 
 
 @mcp.tool()
+def cfg_promote(
+    from_env: Annotated[str, Field(description="Source environment to copy from, e.g. dev.")],
+    to_env: Annotated[str, Field(description="Target environment to write to, e.g. prod. Its identity, permissions and validation apply.")],
+    record: Annotated[str | None, Field(description="Record address as collection:id. Omit when promoting a tag.")] = None,
+    ref: Annotated[str, Field(description="Source version: =live (default), @<seq>, tag:<name>, or an oid prefix.")] = "=live",
+    tag: Annotated[str | None, Field(description="Promote every record carrying this tag in the source env (preflighted batch).")] = None,
+    message: Annotated[str, Field(description="Human-readable reason for the promotion.")] = "",
+    dry_run: Annotated[bool, Field(description="Return the field-level diff against the target and the impact, without writing.")] = False,
+    allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
+    allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type (logged). Off by default.")] = False,
+    no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
+    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
+) -> dict[str, Any]:
+    """Copy a record's version (or every record with a tag) from one env to another through the
+    target's normal commit/add path. promote_ignore, ignored and secret fields keep the target's
+    values; the target history records where the version came from. Preview with dry_run first."""
+    return _call(
+        "promote",
+        {
+            "record": record,
+            "from_env": from_env,
+            "ref": ref,
+            "tag": tag,
+            "message": message,
+            "dry_run": dry_run,
+            "allow_secret": allow_secret,
+            "allow_type_change": allow_type_change,
+            "no_validate": no_validate,
+        },
+        config_file=config_file,
+        env=to_env,
+        author=author,
+    )
+
+
+@mcp.tool()
 def cfg_rm(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. feature_flags:old_flag.")],
     message: Annotated[str, Field(description="Human-readable reason for the deletion.")] = "",

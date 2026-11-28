@@ -760,6 +760,7 @@ class Engine:
         allow_secret: bool = False,
         allow_type_change: bool = False,
         base_live_oid: str | None = None,
+        extra_meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """`base_live_oid` is the live hash `doc` was derived from (see `build_commit_doc`); if
         live moved since, the commit refuses instead of overwriting the newer version."""
@@ -783,6 +784,7 @@ class Engine:
         meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
         meta.update(self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message))
         meta.update(self._validation_meta(ref, doc, coll, message=message))
+        meta.update(extra_meta or {})
         entry = self._entry(ref, doc, coll, message=message, op="commit", parent_oid=expected_head, meta=meta)
         result = self.adapter.apply(
             collection=ref.collection,
@@ -1099,6 +1101,7 @@ class Engine:
         message: str,
         allow_secret: bool = False,
         dry_run: bool = False,
+        extra_meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Create a record: insert the live doc and record its first version (op "add") in one
         transaction. Refuses if a live doc with this id exists. A record previously removed with
@@ -1122,9 +1125,16 @@ class Engine:
         expected_head = head.get("oid") if head else None
         meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
         meta.update(self._validation_meta(ref, doc, coll, message=message))
+        meta.update(extra_meta or {})
         entry = self._entry(ref, doc, coll, message=message, op="add", parent_oid=expected_head, meta=meta)
         if dry_run:
-            return {"state": "would_add", "oid": entry["oid"], "doc": entry["doc"], "parent_oid": expected_head}
+            return {
+                "state": "would_add",
+                "oid": entry["oid"],
+                "doc": entry["doc"],
+                "parent_oid": expected_head,
+                "changes": diff_values({}, strip_for_hash(doc, coll)),
+            }
         result = self.adapter.apply(
             collection=ref.collection,
             record_id=ref.record_id,
@@ -1830,6 +1840,36 @@ def _set_dotted(doc: dict[str, Any], path: str, value: Any) -> None:
                         f"{path}: {key!r} is a scalar; refusing to overwrite it with an object"
                     )
                 cur = cur[key]
+
+
+def promoted_doc(
+    source_doc: dict[str, Any],
+    target_live: dict[str, Any] | None,
+    coll: CollectionConfig,
+) -> dict[str, Any]:
+    """The doc `cfg promote` writes to the target env: the source's versioned content, with
+    everything env-local taken from the target instead. Ignored fields, `secret_fields` and
+    `promote_ignore` paths keep the target's values (or stay absent when creating)."""
+    out = strip_for_hash(source_doc, coll)
+    if target_live is not None:
+        hashed = strip_for_hash(target_live, coll)
+        for key, value in target_live.items():
+            if key not in hashed:
+                out[key] = deepcopy(value)
+    for path in (*coll.ignore_paths, *coll.secret_fields, *coll.promote_ignore):
+        value = _get_dotted(target_live, path) if target_live is not None else _MISSING
+        if value is _MISSING:
+            _drop_dotted(out, path)
+        else:
+            _set_dotted(out, path, deepcopy(value))
+    return out
+
+
+def _drop_dotted(doc: dict[str, Any], path: str) -> None:
+    parent_path, _, last = path.rpartition(".")
+    parent = _get_dotted(doc, parent_path) if parent_path else doc
+    if isinstance(parent, dict):
+        parent.pop(last, None)
 
 
 def _apply_list_op(doc: dict[str, Any], path: str, op: ListOp) -> None:

@@ -256,6 +256,30 @@ was deleted at the target point is reported (`unchanged` or `deleted_at_target`)
 Both are permission-checked as the actions `add` and `rm`, so a stricter env can make deletes
 admin-only with `admin_actions = ["rm"]`. Bulk forms are not supported yet.
 
+## Promote between environments
+
+Move a record from one env to another without hand-copying JSON:
+
+```bash
+cfg promote feature_flags:new_router --from dev --to prod --dry-run        # diff vs prod + impact
+cfg promote feature_flags:new_router --from dev --to prod -m "ship 50%"
+cfg promote feature_flags:new_router --from dev --to prod --ref @7 -m "ship v7"   # a specific version
+cfg promote --tag release-x --from dev --to prod -m "release x"             # every tagged record
+```
+
+- The source version is the live doc by default, or `--ref @<seq>` / `tag:<name>` / an oid.
+- It is written through the **target's** normal `commit` path (or `add` when the record does
+  not exist there yet): the target env's identity, permissions, validator, type guard and drift
+  guard all apply, and the history entry is authored by you in the target env.
+- The target's history records provenance: `meta.promoted_from = {env, ref, seq, oid}`.
+- Env-local values stay put: the collection's `ignore_*` fields, `secret_fields` and
+  `promote_ignore` paths keep the target's values (and are left out when creating).
+- `--tag` preflights every tagged record (drift, validation, type guard) and writes nothing if
+  any would be refused. Records deleted in the source are reported as `deleted_in_source`, never
+  deleted in the target.
+- `--dry-run` shows the field-level diff against the target, plus the records in the target that
+  reference the id (when cfgit-impact is installed).
+
 ## Situational awareness
 
 `cfg doctor --status` prints a one-look header of where you are pointed: resolved config file,
