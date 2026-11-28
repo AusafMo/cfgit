@@ -85,6 +85,17 @@ Fields:
 - `validate`: optional write-time validator, see below.
 - `promote_ignore`: dotted paths `cfg promote` never copies between envs (endpoints, keys,
   env-local ids); the target keeps its own values.
+- `code_refs`: where application code reads records of this collection by id, for
+  `cfg impact` and `cfg rm` (needs cfgit-impact):
+
+  ```toml
+  code_refs = { roots = ["app"], pattern = '''feature_flags\.(?:is_on|mode)\(\s*["']{id}["']''', globs = ["*.py"] }
+  ```
+
+  `roots` are relative to the config file; `pattern` is a regex where `{id}` is replaced by the
+  escaped record id (default: the id in quotes); `globs` optionally limits file names.
+  `cfg impact` lists `code_references` (`file:line`) and says when no code reads the record;
+  `cfg rm` refuses while code still references the id, unless `--force`.
 
 ### Validation
 
@@ -133,6 +144,33 @@ Fields:
 - `needs_approval`: reserved for the future approval provider.
 
 When `uri` is `env:DEV_MONGODB_URI`, cfgit reads that environment variable.
+
+### Notifications
+
+```toml
+[env.prod.notify]
+webhook = "env:CFGIT_PROD_WEBHOOK"          # generic JSON POST
+slack_webhook = "env:CFGIT_PROD_SLACK"      # Slack incoming webhook (formatted text)
+collections = ["feature_flags", "prompts"]   # optional filter; default every collection
+include_values = false                       # default: field paths only, never values
+```
+
+After every successful runtime write in that env (`commit`, `set`, `edit`, `--bulk-from`,
+`import --from`, `add`, `rm`, `restore`, `promote`, `pr merge`) cfgit posts one event per
+operation:
+
+```json
+{"env": "prod", "op": "commit", "author": "ops@example.com", "message": "ship 50%",
+ "at": "2026-11-28T10:12:03+00:00", "count": 1,
+ "records": [{"record": "feature_flags:new_router", "collection": "feature_flags",
+              "record_id": "new_router", "seq": 3, "oid": "0d84...", "changed_paths": ["percent"]}]}
+```
+
+`op` is `commit`, `add`, `delete`, `restore` or `merge`. With `include_values = true` each record
+also carries `changes` (before/after; `secret_fields` and ignored fields are never included).
+A bulk operation sends one event listing every record it changed. Delivery is best effort: a
+failure or timeout (5s) is reported on stderr and never fails or rolls back the write. URLs may
+be literal or `env:VAR`; an unset variable skips that target with a warning.
 
 ## Permissions
 
