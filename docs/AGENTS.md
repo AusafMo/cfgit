@@ -134,15 +134,10 @@ It is intentionally plain. It tells a coding agent how to inspect first, branch 
 drift, avoid raw database writes, use JSON output, and treat verified identity
 as token/DB-principal based rather than author-string based.
 
-## Impact plugin
+## Impact
 
-Install:
-
-```bash
-pip install cfgit-impact
-```
-
-Deterministic impact:
+Impact analysis is built into cfgit (no extra install; the old `cfgit-impact` plugin is
+deprecated). Deterministic impact:
 
 ```bash
 cfg impact agent_configs:agent_planner --json
@@ -174,5 +169,6 @@ Supported providers:
 - `gemini`, using `GEMINI_API_KEY` or `GOOGLE_API_KEY`
 
 The impact engine calls a provider-agnostic `narrate()` or `complete()` method.
-Provider selection is done by `cfg_impact.providers.factory.ImpactProviderFactory`.
-No vendor provider code lives in `src/cfg/core`.
+Provider selection is done by `cfg.impact.providers.factory.ImpactProviderFactory`.
+Providers are called over the Python standard library (no vendor SDK or HTTP client), and
+provider code is imported only when narration is requested.

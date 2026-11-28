@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pathlib
 import re
-import sys
 
 from cfg.core.config import CollectionConfig, ConnectionsConfig, EnvConfig, HistoryConfig, ProjectConfig, load_config
 from cfg.core.engine import Engine, RecordRef
@@ -14,9 +13,9 @@ from tests.test_engine_safety import FakeAdapter
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
-def test_llm_provider_code_lives_only_in_cfg_impact_plugin() -> None:
+def test_impact_ships_in_core_without_http_clients_or_sdks() -> None:
     assert not (ROOT / "src" / "cfg" / "llm").exists()
-    assert not (ROOT / "src" / "cfg" / "impact").exists()
+    assert (ROOT / "src" / "cfg" / "impact" / "overview.py").exists()
 
     forbidden = [
         r"\bimport\s+anthropic\b",
@@ -44,12 +43,8 @@ def test_connections_ai_provider_loads_from_cfg_toml() -> None:
     assert project.connections.enabled is False
 
 
-def test_impact_provider_factory_is_plugin_local() -> None:
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    try:
-        from cfg_impact.providers.factory import ImpactProviderFactory
-    finally:
-        sys.path.pop(0)
+def test_impact_provider_factory_builds_each_provider() -> None:
+    from cfg.impact.providers.factory import ImpactProviderFactory
 
     claude = ImpactProviderFactory.create_provider("claude", api_key="test-key")
     openai = ImpactProviderFactory.create_provider("openai", api_key="test-key")
@@ -63,11 +58,7 @@ def test_impact_provider_factory_is_plugin_local() -> None:
 
 
 def test_llm_impact_requires_share_with_ai_allowlist() -> None:
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    try:
-        from cfg_impact.overview import overview
-    finally:
-        sys.path.pop(0)
+    from cfg.impact.overview import overview
 
     engine = _impact_engine(share_with_ai=())
 
@@ -79,11 +70,7 @@ def test_llm_impact_requires_share_with_ai_allowlist() -> None:
 
 
 def test_llm_prompt_payload_never_contains_raw_changes() -> None:
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    try:
-        from cfg_impact.overview import _overview_prompt_payload
-    finally:
-        sys.path.pop(0)
+    from cfg.impact.overview import _overview_prompt_payload
 
     payload = _overview_prompt_payload(
         {
@@ -102,11 +89,7 @@ def test_llm_prompt_payload_never_contains_raw_changes() -> None:
 
 
 def test_impact_payload_includes_actual_field_diff_values() -> None:
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    try:
-        from cfg_impact.overview import _overview_prompt_payload
-    finally:
-        sys.path.pop(0)
+    from cfg.impact.overview import _overview_prompt_payload
 
     payload = _overview_prompt_payload(
         {
@@ -123,21 +106,13 @@ def test_impact_payload_includes_actual_field_diff_values() -> None:
 
 
 def test_parse_jsonish_strips_fenced_json() -> None:
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    try:
-        from cfg_impact.overview import _parse_jsonish
-    finally:
-        sys.path.pop(0)
+    from cfg.impact.overview import _parse_jsonish
 
     assert _parse_jsonish('```json\n{"summary":"ok"}\n```') == {"summary": "ok"}
 
 
 def test_parse_jsonish_recovers_partial_json_fields() -> None:
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    try:
-        from cfg_impact.overview import _parse_jsonish
-    finally:
-        sys.path.pop(0)
+    from cfg.impact.overview import _parse_jsonish
 
     broken = (
         '{"summary":"Refund agent now expands courtesy credits.",'
@@ -159,11 +134,7 @@ def test_parse_jsonish_recovers_partial_json_fields() -> None:
 
 
 def test_changed_string_values_reads_before_after_keys() -> None:
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    try:
-        from cfg_impact.overview import _changed_string_values
-    finally:
-        sys.path.pop(0)
+    from cfg.impact.overview import _changed_string_values
 
     values = _changed_string_values(
         [{"path": "/tool", "op": "change", "before": "old_tool", "after": "new_tool"}]
@@ -174,11 +145,7 @@ def test_changed_string_values_reads_before_after_keys() -> None:
 
 
 def test_system_map_gates_contract_and_instruction_text() -> None:
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    try:
-        from cfg_impact.overview import _system_map
-    finally:
-        sys.path.pop(0)
+    from cfg.impact.overview import _system_map
 
     engine = _impact_engine(
         share_with_ai=("demo:alpha",),
@@ -210,11 +177,7 @@ def test_system_map_gates_contract_and_instruction_text() -> None:
 
 
 def test_system_map_scopes_to_explicit_against_records_only() -> None:
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    try:
-        from cfg_impact.overview import _system_map
-    finally:
-        sys.path.pop(0)
+    from cfg.impact.overview import _system_map
 
     engine = _impact_engine(
         share_with_ai=("demo:gamma",),

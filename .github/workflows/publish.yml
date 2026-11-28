@@ -31,6 +31,8 @@ jobs:
         with:
           packages-dir: dist/
 
+  # cfgit-impact is now a deprecation shim that re-exports cfg.impact (cfgit>=0.6).
+  # Drop this job once the 0.6.x line is done.
   publish-cfgit-impact:
     name: Publish cfgit-impact
     runs-on: ubuntu-latest

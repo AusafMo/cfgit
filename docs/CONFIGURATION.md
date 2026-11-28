@@ -92,7 +92,7 @@ markers).
 - `promote_ignore`: dotted paths `cfg promote` never copies between envs (endpoints, keys,
   env-local ids); the target keeps its own values.
 - `code_refs`: where application code reads records of this collection by id, for
-  `cfg impact` and `cfg rm` (needs cfgit-impact):
+  `cfg impact` and `cfg rm`:
 
   ```toml
   code_refs = { roots = ["app"], pattern = '''feature_flags\.(?:is_on|mode)\(\s*["']{id}["']''', globs = ["*.py"] }

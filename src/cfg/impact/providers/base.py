@@ -1,10 +1,15 @@
 # Copyright 2026 Mohammad Ausaf. Licensed under the Apache License, Version 2.0.
-"""Lean provider interface for cfgit-impact narration."""
+"""Lean provider interface for impact narration. Stdlib HTTP only: no SDK or http client
+dependency, so narration costs nothing to install."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import json
+import ssl
 from typing import Any
+from urllib import error, request
+
+TIMEOUT_SECONDS = 90.0
 
 
 class BaseImpactProvider(ABC):
@@ -25,10 +30,10 @@ class BaseImpactProvider(ABC):
         ...
 
     @abstractmethod
-    async def complete(self, messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+    def complete(self, messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
         ...
 
-    async def narrate(self, payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    def narrate(self, payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         json_dumps = kwargs.get(
             "json_dumps",
             lambda value: json.dumps(value, indent=2, sort_keys=True),
@@ -57,7 +62,7 @@ class BaseImpactProvider(ABC):
             },
             {"role": "user", "content": json_dumps(payload)},
         ]
-        return await self.complete(
+        return self.complete(
             messages,
             temperature=kwargs.get("temperature", 0.1),
             max_tokens=kwargs.get("max_tokens", 1100),
@@ -77,3 +82,62 @@ class ProviderRateLimitError(ProviderError):
 
 class ProviderAuthError(ProviderError):
     pass
+
+
+def post_json(
+    url: str,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    *,
+    provider: str,
+    model: str,
+    auth_statuses: tuple[int, ...] = (401,),
+    label: str,
+) -> dict[str, Any]:
+    """POST JSON and return the decoded JSON body, mapping failures onto ProviderError types."""
+    req = request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
+        method="POST",
+    )
+    try:
+        with request.urlopen(req, timeout=TIMEOUT_SECONDS, context=_ssl_context()) as resp:  # noqa: S310
+            body = resp.read()
+    except error.HTTPError as exc:
+        text = exc.read().decode("utf-8", "replace")[:500]
+        if exc.code in auth_statuses:
+            raise ProviderAuthError(f"invalid {label} API key", provider=provider) from exc
+        if exc.code == 429:
+            raise ProviderRateLimitError(f"{label} rate limit exceeded", provider=provider) from exc
+        raise ProviderError(f"{label} API error ({exc.code}): {text}", provider=provider, model=model) from exc
+    except error.URLError as exc:
+        reason = exc.reason
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise ProviderError(
+                f"{label}: TLS certificate verification failed ({reason}). Python can't find CA "
+                "certificates: run 'Install Certificates.command' (python.org macOS builds) or "
+                "pip install certifi.",
+                provider=provider,
+                model=model,
+            ) from exc
+        raise ProviderError(f"{label}: request failed ({reason})", provider=provider, model=model) from exc
+    except TimeoutError as exc:
+        raise ProviderError(f"{label}: no response in {TIMEOUT_SECONDS:.0f}s", provider=provider, model=model) from exc
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise ProviderError(f"{label} returned invalid JSON", provider=provider, model=model) from exc
+    if not isinstance(data, dict):
+        raise ProviderError(f"{label} returned unexpected JSON", provider=provider, model=model)
+    return data
+
+
+def _ssl_context() -> ssl.SSLContext:
+    # prefer certifi's bundle when it is installed (it usually is, transitively); otherwise
+    # the system store
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
