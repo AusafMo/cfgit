@@ -21,7 +21,7 @@ from cfg.adapters.base import (
     history_env_mismatch_message,
 )
 from cfg.core.config import ProjectConfig
-from cfg.core.hashing import hash_doc, strip_for_hash
+from cfg.core.hashing import hash_doc, preserve_ignored, strip_for_hash
 
 try:  # pragma: no cover - exercised only when mongo extra is installed
     from pymongo import ASCENDING, MongoClient
@@ -610,7 +610,8 @@ class MongoAdapter:
         if current is None:
             raise NoSuchConfig(f"{collection}:{record_id}")
 
-        effective = self._runtime_doc(collection, record_id, doc)
+        # ignored content keeps its live value (it is never hashed, diffed or written)
+        effective = preserve_ignored(self._runtime_doc(collection, record_id, doc), current, coll)
         for path in coll.secret_fields:
             if _get_path(effective, path) is None:
                 secret_value = _get_path(current, path)
