@@ -14,7 +14,7 @@ import pytest
 from cfg.core.config import CollectionConfig, NotifyConfig, _load_collection, _load_notify
 from cfg.core.engine import RecordRef
 from cfg.interfaces import actions
-from cfg.notify import make_notifier, slack_text
+from cfg.notify import make_notifier, slack_message
 
 from test_engine_safety import _engine
 
@@ -111,7 +111,9 @@ def test_webhook_and_slack_posts_over_http(monkeypatch: pytest.MonkeyPatch, caps
         engine.notifier = notifier
         engine.commit(REF, {"id": "flag", "mode": "off"}, message="turn off")
         assert received[0]["records"][0]["changed_paths"] == ["mode"]
-        assert "demo:flag" in received[1]["text"] and "mode" in received[1]["text"]
+        slack = received[1]
+        assert slack["text"] == "flag updated in dev by dev@example.com: turn off"
+        assert slack["blocks"][0] == {"type": "header", "text": {"type": "plain_text", "text": "flag updated in dev", "emoji": False}}
         # unreachable hook: logged, write still fine
         engine.notifier = make_notifier(NotifyConfig(webhook="http://127.0.0.1:9/nope"))
         assert engine.commit(REF, {"id": "flag", "mode": "on"}, message="m")["state"] == "committed"
@@ -120,11 +122,75 @@ def test_webhook_and_slack_posts_over_http(monkeypatch: pytest.MonkeyPatch, caps
         server.shutdown()
 
 
-def test_slack_text_caps_records() -> None:
-    event = {"env": "prod", "author": "a", "op": "commit", "count": 12, "message": "m",
-             "records": [{"record": f"c:{i}", "seq": 1, "changed_paths": ["x"]} for i in range(12)]}
-    text = slack_text(event)
-    assert text.count("•") == 10 and "and 2 more" in text
+def _event(op="promote", records=None, **extra):
+    event = {"env": "prod", "op": op, "author": "agent@demo.dev", "message": "ship planner gemini change",
+             "at": "2026-11-29T10:12:03+00:00", "count": 1,
+             "records": records or [{"record": "agent_configs:planner", "collection": "agent_configs",
+                                     "record_id": "planner", "seq": 2,
+                                     "changed_paths": ["provider.model", "retry.max"]}]}
+    event.update(extra)
+    event["count"] = len(event["records"])
+    return event
+
+
+def test_slack_block_kit_for_a_promote() -> None:
+    msg = slack_message(_event(from_env="dev"))
+    assert msg["text"] == "planner promoted to prod by agent@demo.dev: ship planner gemini change"
+    header, byline, section, footer = msg["blocks"]
+    assert header["text"]["text"] == "planner promoted to prod"
+    assert byline["elements"][0]["text"] == "*agent@demo.dev* \u00b7 \u201cship planner gemini change\u201d"
+    assert [f["text"] for f in section["fields"]] == [
+        "*Record*\n`agent_configs:planner` @2",
+        "*Changed*\nprovider.model, retry.max",
+        "*From*\ndev \u2192 prod",
+    ]
+    assert footer["elements"][0]["text"].startswith("cfgit \u00b7 <!date^1795947123^")
+
+
+def test_slack_titles_per_op_and_delete_has_no_changed_field() -> None:
+    assert slack_message(_event("commit"))["blocks"][0]["text"]["text"] == "planner updated in prod"
+    assert slack_message(_event("add"))["blocks"][0]["text"]["text"] == "planner created in prod"
+    assert slack_message(_event("restore"))["blocks"][0]["text"]["text"] == "planner restored in prod"
+    assert slack_message(_event("merge"))["blocks"][0]["text"]["text"] == "planner merged into prod"
+    deleted = slack_message(_event("delete"))
+    assert deleted["blocks"][0]["text"]["text"] == "planner deleted from prod"
+    assert [f["text"].split("\n")[0] for f in deleted["blocks"][2]["fields"]] == ["*Record*"]
+    assert "From" not in str(slack_message(_event("commit"))["blocks"])  # only promotes have a source
+
+
+def test_slack_bulk_message_lists_records_with_a_cap() -> None:
+    recs = [{"record": f"c:{i}", "collection": "c", "record_id": str(i), "seq": 1, "changed_paths": ["x"]}
+            for i in range(12)]
+    msg = slack_message(_event("commit", records=recs))
+    assert msg["blocks"][0]["text"]["text"] == "12 records updated in prod"
+    listing = msg["blocks"][3]["text"]["text"]
+    assert listing.count("\u2022") == 10 and listing.endswith("\u2026and 2 more")
+
+
+def test_slack_escapes_and_caps_user_text() -> None:
+    paths = [f"p{i}" for i in range(12)]
+    msg = slack_message(_event("commit", message="<!channel> & <http://x|y>", records=[
+        {"record": "c:a", "collection": "c", "record_id": "a", "seq": 1, "changed_paths": paths}]))
+    byline = msg["blocks"][1]["elements"][0]["text"]
+    assert "<!channel>" not in byline and "&lt;!channel&gt; &amp; &lt;http://x|y&gt;" in byline
+    assert msg["blocks"][2]["fields"][1]["text"].endswith("p7 +4 more")
+    long = slack_message(_event("commit", records=[{"record": "c:" + "x" * 300, "collection": "c",
+                                                     "record_id": "x" * 300, "seq": 1, "changed_paths": []}]))
+    assert len(long["blocks"][0]["text"]["text"]) == 150
+    assert "no field changes" in long["blocks"][2]["fields"][1]["text"]
+
+
+def test_promote_event_carries_the_source_env() -> None:
+    from test_promote import _envs
+
+    dev, prod, _, _ = _envs({("flags", "router"): {"id": "router", "m": 1}}, {("flags", "router"): {"id": "router", "m": 0}})
+    prod.import_records(RecordRef("flags", "router"), message="seed")
+    prod.config = replace(prod.config, envs={**prod.config.envs, "prod": replace(prod.config.envs["prod"], notify=NotifyConfig(webhook="x"))})
+    sent: list[dict] = []
+    prod.notifier = sent.append
+    actions.promote(prod, "flags:router", from_env="dev", message="ship", source=dev)
+    assert sent[0]["op"] == "promote" and sent[0]["from_env"] == "dev"
+    assert slack_message(actions.to_json(sent[0]))["blocks"][0]["text"]["text"] == "router promoted to prod"
 
 
 def _plugin():

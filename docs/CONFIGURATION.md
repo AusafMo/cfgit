@@ -159,7 +159,7 @@ When `uri` is `env:DEV_MONGODB_URI`, cfgit reads that environment variable.
 ```toml
 [env.prod.notify]
 webhook = "env:CFGIT_PROD_WEBHOOK"          # generic JSON POST
-slack_webhook = "env:CFGIT_PROD_SLACK"      # Slack incoming webhook (formatted text)
+slack_webhook = "env:CFGIT_PROD_SLACK"      # Slack incoming webhook (Block Kit message)
 collections = ["feature_flags", "prompts"]   # optional filter; default every collection
 include_values = false                       # default: field paths only, never values
 ```
@@ -175,7 +175,14 @@ operation:
               "record_id": "new_router", "seq": 3, "oid": "0d84...", "changed_paths": ["percent"]}]}
 ```
 
-`op` is `commit`, `add`, `delete`, `restore`, `merge` or `promote`. With `include_values = true` each record
+`op` is `commit`, `add`, `delete`, `restore`, `merge` or `promote`; a promote also carries
+`from_env`.
+
+The Slack message is a Block Kit card: a header saying what happened (`planner promoted to
+prod`, `3 records updated in prod`), the author and commit message, then fields for the record
+and seq, the changed field paths and, for a promote, `dev → prod`, and a footer with the time
+in each reader's timezone. A bulk operation lists up to 10 records. Field values are never
+included in the Slack message, even with `include_values`. With `include_values = true` each record
 also carries `changes` (before/after; `secret_fields` and ignored fields are never included).
 A bulk operation sends one event listing every record it changed. Delivery is best effort: a
 failure or timeout (5s) is reported on stderr and never fails or rolls back the write. URLs may
