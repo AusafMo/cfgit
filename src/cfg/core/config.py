@@ -31,6 +31,8 @@ class CollectionConfig:
     validate_python: str | None = None
     # dotted paths `cfg promote` never copies between envs (endpoints, keys, env-local ids)
     promote_ignore: tuple[str, ...] = ()
+    # code scan for `cfg impact`: {"roots": [...], "pattern": regex with {id}, "globs": [...]}
+    code_refs: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,17 @@ class EnvConfig:
     needs_approval: bool = False
     identity: IdentityConfig = field(default_factory=IdentityConfig)
     permissions: PermissionConfig = field(default_factory=PermissionConfig)
+    notify: "NotifyConfig | None" = None
+
+
+@dataclass(frozen=True)
+class NotifyConfig:
+    """Post-write notifications for an env. URLs may be `env:VAR` (resolved at send time)."""
+
+    webhook: str | None = None
+    slack_webhook: str | None = None
+    collections: tuple[str, ...] = ()  # empty = every collection
+    include_values: bool = False       # field paths only by default, so values never leave
 
 
 @dataclass(frozen=True)
@@ -145,6 +158,7 @@ def load_config(path: str | Path | None = None) -> ProjectConfig:
             needs_approval=bool(data.get("needs_approval", False)),
             identity=_load_identity(identity_raw),
             permissions=_load_permissions(permission_raw),
+            notify=_load_notify(data.get("notify"), env_name=name),
         )
 
     history_raw = raw.get("history") or {}
@@ -203,8 +217,24 @@ def _load_collection(data: dict[str, Any]) -> CollectionConfig:
         ignore_paths=tuple(str(x) for x in data.get("ignore_paths", ())),
         secret_fields=tuple(str(x) for x in secret_fields),
         promote_ignore=tuple(str(x) for x in data.get("promote_ignore", ())),
+        code_refs=_load_code_refs(data.get("code_refs"), str(data["name"])),
         **_load_validate(data.get("validate"), str(data["name"])),
     )
+
+
+def _load_code_refs(raw: Any, name: str) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw.get("roots"):
+        raise ValueError(f"collection {name}: code_refs needs roots = [\"dir\", ...]")
+    pattern = str(raw.get("pattern") or "[\"']{id}[\"']")
+    if "{id}" not in pattern:
+        raise ValueError(f"collection {name}: code_refs.pattern must contain {{id}}")
+    return {
+        "roots": [str(x) for x in raw["roots"]],
+        "pattern": pattern,
+        "globs": [str(x) for x in raw.get("globs", ())],
+    }
 
 
 def _load_validate(raw: Any, name: str) -> dict[str, str | None]:
@@ -305,6 +335,19 @@ def _split_identity_permissions(data: dict[str, Any]) -> tuple[dict[str, Any], d
         identity.setdefault("mode", permission_mode)
         permissions["mode"] = "restricted"
     return permissions, identity
+
+
+def _load_notify(raw: Any, *, env_name: str) -> NotifyConfig | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not (raw.get("webhook") or raw.get("slack_webhook")):
+        raise ValueError(f"env.{env_name}.notify needs webhook and/or slack_webhook")
+    return NotifyConfig(
+        webhook=str(raw["webhook"]) if raw.get("webhook") else None,
+        slack_webhook=str(raw["slack_webhook"]) if raw.get("slack_webhook") else None,
+        collections=tuple(str(x) for x in raw.get("collections", ())),
+        include_values=bool(raw.get("include_values", False)),
+    )
 
 
 def _load_connections(data: dict[str, Any]) -> ConnectionsConfig:

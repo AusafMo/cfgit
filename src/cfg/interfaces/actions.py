@@ -44,8 +44,14 @@ def make_engine(ctx: ActionContext) -> Engine:
 
 def engine_for_project(project: ProjectConfig, *, env_name: str, author: str | None) -> Engine:
     adapter = _adapter_for(project, env_name)
-    identity = resolve_identity(project.envs[env_name], adapter, explicit_author=author)
-    return Engine(project, adapter, env=env_name, identity=identity)
+    env = project.envs[env_name]
+    identity = resolve_identity(env, adapter, explicit_author=author)
+    notifier = None
+    if env.notify is not None:
+        from cfg.notify import make_notifier
+
+        notifier = make_notifier(env.notify)
+    return Engine(project, adapter, env=env_name, identity=identity, notifier=notifier)
 
 
 def read_engine(project: ProjectConfig, env_name: str) -> Engine:
@@ -667,11 +673,14 @@ def rm(
     if engine.adapter.get_record(ref.collection, ref.record_id) is None:
         raise NoSuchConfig(record)
     try:
-        from cfg_impact.overview import references
+        from cfg_impact.overview import code_references, references
     except ImportError:
         refs = None
     else:
-        refs = references(engine, record)
+        code = code_references(engine, record)
+        refs = references(engine, record) + [
+            {"file": m["file"], "line": m["line"], "text": m["text"]} for m in code["matches"]
+        ]
     impact_info: dict[str, Any] = (
         {"available": False, "note": "install cfgit-impact to check references before deleting"}
         if refs is None
@@ -682,7 +691,7 @@ def rm(
             "state": "blocked_by_references",
             "record": record,
             "impact": impact_info,
-            "hint": "other records mention this id; update them first, or rerun with --force",
+            "hint": "other records or code (code_refs) mention this id; update them first, or rerun with --force",
         }, EXIT_DIRTY
     result = engine.rm(ref, message=message, dry_run=dry_run)
     result["impact"] = impact_info

@@ -141,6 +141,7 @@ def test_actions_rm_blocks_on_references_unless_forced(monkeypatch: pytest.Monke
 
     fake = types.ModuleType("cfg_impact.overview")
     fake.references = lambda engine, record: [{"collection": "demo", "record_id": "router"}]
+    fake.code_references = lambda engine, record: {"checked": False, "matches": []}
     monkeypatch.setitem(sys.modules, "cfg_impact.overview", fake)
     engine, adapter = _engine(records={("demo", "flag"): {"id": "flag"}})
     result, code = actions.rm(engine, "demo:flag", message="x")
