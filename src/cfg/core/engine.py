@@ -11,7 +11,7 @@ import re
 import uuid
 from typing import Any, Callable, TypeVar
 
-from cfg.adapters.base import ApplyItem, AtomicityUnavailable, NoSuchConfig, StorageAdapter
+from cfg.adapters.base import ApplyItem, AtomicityUnavailable, NoSuchConfig, StaleLive, StorageAdapter
 from cfg.core.authz import authorize_mutation
 from cfg.core.codec import decode_extended_json, encode_extended_json, type_losses
 from cfg.core.config import CollectionConfig, ProjectConfig
@@ -24,6 +24,14 @@ from cfg.core.identity import Identity, self_asserted_identity
 class RecordRef:
     collection: str
     record_id: str
+
+
+@dataclass(frozen=True)
+class ListOp:
+    """A `cfg set` list edit: `field+=value` (append if absent) or `field-=value` (remove all)."""
+
+    op: str  # "append" | "remove"
+    value: Any
 
 
 @dataclass(frozen=True)
@@ -730,7 +738,10 @@ class Engine:
         message: str,
         allow_secret: bool = False,
         allow_type_change: bool = False,
+        base_live_oid: str | None = None,
     ) -> dict[str, Any]:
+        """`base_live_oid` is the live hash `doc` was derived from (see `build_commit_doc`); if
+        live moved since, the commit refuses instead of overwriting the newer version."""
         self._authorize("commit")
         self._ensure_atomic("commit")
         coll = self.config.collection(ref.collection)
@@ -743,6 +754,8 @@ class Engine:
         expected_live = hash_doc(live, coll)
         if head and expected_live != expected_head:
             return {"state": "changed_outside_cfgit", "live_oid": expected_live, "head_oid": expected_head}
+        if base_live_oid is not None and base_live_oid != expected_live:
+            raise StaleLive(expected_live)
         new_oid = hash_doc(doc, coll)
         if head and new_oid == expected_head:
             return {"state": "noop", "oid": new_oid, "seq": head.get("seq")}
@@ -806,17 +819,28 @@ class Engine:
         ref: RecordRef,
         assignments: list[tuple[str, Any]],
     ) -> dict[str, Any]:
-        """Fetch the LIVE document and apply dotted-path assignments, returning the full
-        candidate doc to hand to commit()/commit_preview(). Basing on live (not HEAD) means a
-        drifted record makes the subsequent commit refuse — the fast path inherits the clobber
-        guard instead of silently overwriting an out-of-band change."""
+        return self.build_commit_doc_with_base(ref, assignments)[0]
+
+    def build_commit_doc_with_base(
+        self,
+        ref: RecordRef,
+        assignments: list[tuple[str, Any]],
+    ) -> tuple[dict[str, Any], str]:
+        """Fetch the LIVE document and apply dotted-path assignments (a `ListOp` value edits a
+        list in place), returning the full candidate doc for commit()/commit_preview() plus
+        the live hash it was built from. Basing on live (not HEAD) means a drifted record makes
+        the subsequent commit refuse; passing the hash as `commit(base_live_oid=...)` also
+        refuses if live moved in between, so concurrent list edits cannot drop each other."""
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
         doc = deepcopy(live)
         for path, value in assignments:
-            _set_dotted(doc, path, value)
-        return doc
+            if isinstance(value, ListOp):
+                _apply_list_op(doc, path, value)
+            else:
+                _set_dotted(doc, path, value)
+        return doc, hash_doc(live, self.config.collection(ref.collection))
 
     def commit_many(
         self,
@@ -1566,6 +1590,40 @@ def _set_dotted(doc: dict[str, Any], path: str, value: Any) -> None:
                         f"{path}: {key!r} is a scalar; refusing to overwrite it with an object"
                     )
                 cur = cur[key]
+
+
+def _apply_list_op(doc: dict[str, Any], path: str, op: ListOp) -> None:
+    current = _get_dotted(doc, path)
+    if current is _MISSING or current is None:
+        if op.op == "append":
+            _set_dotted(doc, path, [op.value])
+        return
+    if not isinstance(current, list):
+        raise ValueError(f"{path}: {'+=' if op.op == 'append' else '-='} needs an array, found {type(current).__name__}")
+    if op.op == "append":
+        if op.value not in current:
+            current.append(op.value)
+    elif op.op == "remove":
+        current[:] = [item for item in current if item != op.value]
+    else:
+        raise ValueError(f"unknown list op: {op.op!r}")
+
+
+_MISSING = object()
+
+
+def _get_dotted(doc: dict[str, Any], path: str) -> Any:
+    cur: Any = doc
+    for key, is_index in _split_path(path):
+        if is_index:
+            if not isinstance(cur, list) or int(key) >= len(cur):
+                return _MISSING
+            cur = cur[int(key)]
+        else:
+            if not isinstance(cur, dict) or key not in cur:
+                return _MISSING
+            cur = cur[key]
+    return cur
 
 
 def _split_path(path: str) -> list[tuple[str, bool]]:

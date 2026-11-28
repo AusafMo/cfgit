@@ -227,10 +227,11 @@ def _parser() -> argparse.ArgumentParser:
         help="preview the delta and exit without writing; works with --from (single) and --bulk-from (per-record)",
     )
 
-    p_set = sub.add_parser("set", help="edit scalar fields in place; routes through commit (drift-guarded)")
+    p_set = sub.add_parser("set", help="edit fields in place; routes through commit (drift-guarded)")
     p_set.add_argument("record")
     p_set.add_argument("assignments", nargs="+", metavar="field=value",
-                       help="dotted paths, JSON-coerced (enabled=true, n=5); str: forces a string (v=str:1.0)")
+                       help="dotted paths, JSON-coerced (enabled=true, n=5); str: forces a string (v=str:1.0); "
+                            "field+=x appends to a list if absent, field-=x removes every x")
     p_set.add_argument("-m", "--message")
     p_set.add_argument("--allow-secret", action="store_true")
     p_set.add_argument("--allow-type-change", action="store_true",
