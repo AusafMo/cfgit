@@ -247,6 +247,13 @@ def _system_map(
     return result
 
 
+def references(engine: Engine, record: str) -> list[dict[str, Any]]:
+    """Other tracked/live records whose live doc mentions this record's id (static scan).
+    `cfg rm` uses it to refuse deleting a record something still points at."""
+    ref = parse_record(record)
+    return _find_affected_records(engine, source=ref, values=[ref.record_id])
+
+
 def _find_affected_records(
     engine: Engine,
     *,

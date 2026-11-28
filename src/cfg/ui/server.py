@@ -452,7 +452,7 @@ UI_HTML = r"""<!doctype html>
     .doc.sel{background:var(--panel2)}
     .doc.sel::after{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--accent)}
     .doc .st{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
-    .st.clean{background:var(--moss)} .st.drift{background:var(--amber);box-shadow:0 0 0 3px var(--amber-bg)} .st.new{background:var(--sky)}
+    .st.clean{background:var(--moss)} .st.drift{background:var(--amber);box-shadow:0 0 0 3px var(--amber-bg)} .st.new{background:var(--sky)} .st.deleted{background:var(--dim)}
     .doc .nm{flex:1;min-width:0;font-family:var(--mono);font-size:12px;display:flex;align-items:baseline;gap:0;
       overflow:hidden;white-space:nowrap}
     .doc .nm .pre{color:var(--faint);flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -470,6 +470,7 @@ UI_HTML = r"""<!doctype html>
       padding:1px 6px;border-radius:5px}
     .tag.drift{color:var(--amber);background:var(--amber-bg)}
     .tag.new{color:var(--sky);background:var(--sky-bg)}
+    .tag.deleted{color:var(--dim)}
     .empty{padding:28px 14px;color:var(--faint);font-size:12.5px;text-align:center}
 
     /* ---- MIDDLE: commit graph + timeline (the signature rail) ---- */
@@ -885,8 +886,8 @@ const mdi=v=>esc(v)
   .replace(/(^|[^*])\*([^*\n]+)\*/g,"$1<em>$2</em>")
   .replace(/`([^`]+)`/g,'<code>$1</code>');
 const fmt=v=>typeof v==="object"?JSON.stringify(v):String(v);
-const dcls=s=>s==="clean"?"clean":s==="new"?"new":"drift";
-const isDrift=s=>s!=="clean"&&s!=="new";
+const dcls=s=>s==="clean"?"clean":s==="new"?"new":s==="deleted"?"deleted":"drift";
+const isDrift=s=>s!=="clean"&&s!=="new"&&s!=="deleted";
 
 function env(){return{env:$("env").value||"dev",branch:$("branch").value||"main",config_file:$("configFile").value||null};}
 function qs(){const p=new URLSearchParams(),e=env();if(e.env)p.set("env",e.env);if(e.config_file)p.set("config_file",e.config_file);return p.toString();}
@@ -1048,7 +1049,7 @@ function renderBranches(){
 }
 
 function counts(){const c={all:S.records.length,drift:0,clean:0,new:0};
-  for(const r of S.records){if(r.state==="clean")c.clean++;else if(r.state==="new")c.new++;else c.drift++;}return c;}
+  for(const r of S.records){if(r.state==="clean")c.clean++;else if(r.state==="new")c.new++;else if(r.state!=="deleted")c.drift++;}return c;}
 function renderRepoSummary(){
   const c=counts();
   const openPrs=S.prs.filter(p=>p.status==="open").length;
@@ -1104,7 +1105,7 @@ function renderTree(){
         const key=r.collection+":"+r.record_id;const sel=S.sel===key?"sel":"";
         const ctx=S.against.has(key)?"ctx":"";
         const right=r.state==="clean"?`<span class="rt">@${r.head_seq??""}</span>`
-          :r.state==="new"?`<span class="tag new">new</span>`:`<span class="tag drift">drift</span>`;
+          :r.state==="new"?`<span class="tag new">new</span>`:r.state==="deleted"?`<span class="tag deleted">deleted</span>`:`<span class="tag drift">drift</span>`;
         const slash=r.record_id.lastIndexOf("/");
         const nmHtml=slash>=0
           ? `<span class="pre">${esc(r.record_id.slice(0,slash+1))}</span><span class="leaf">${esc(r.record_id.slice(slash+1))}</span>`
@@ -1196,7 +1197,7 @@ function renderHistory(rec){
   $("histCt").textContent=S.hist.length?`${S.hist.length} version${S.hist.length>1?"s":""}`:"";
   let h=`<div class="selhdr"><div class="nm">${esc(rec?rec.record_id:S.sel)}</div>
     <div class="meta"><span class="mono" style="color:var(--faint)">${esc(rec?rec.collection:"")}</span>
-    ${rec?`<span class="tag ${rec.state==="clean"?"":dcls(rec.state)}" style="${rec.state==="clean"?"color:var(--moss);background:var(--moss-bg)":""}">${rec.state==="clean"?"clean":rec.state==="new"?"new":"drift"}</span>`:""}</div></div>
+    ${rec?`<span class="tag ${rec.state==="clean"?"":dcls(rec.state)}" style="${rec.state==="clean"?"color:var(--moss);background:var(--moss-bg)":""}">${rec.state==="clean"?"clean":rec.state==="new"?"new":rec.state==="deleted"?"deleted":"drift"}</span>`:""}</div></div>
     <div class="rail">`;
   if(drift){h+=`<div class="node live" data-live="1"><div class="line"></div><div class="mk"></div>
     <div class="msg">Live now — edited outside cfgit</div>

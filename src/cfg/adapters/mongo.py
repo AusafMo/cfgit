@@ -21,7 +21,7 @@ from cfg.adapters.base import (
     history_env_mismatch_message,
 )
 from cfg.core.config import ProjectConfig
-from cfg.core.hashing import hash_doc
+from cfg.core.hashing import hash_doc, strip_for_hash
 
 try:  # pragma: no cover - exercised only when mongo extra is installed
     from pymongo import ASCENDING, MongoClient
@@ -364,7 +364,11 @@ class MongoAdapter:
                 session=session,
             )
 
-        if item.new_doc is not None:
+        if item.delete_live:
+            deleted = self.db[collection].delete_one(self._runtime_query(collection, record_id), session=session)
+            if deleted.deleted_count != 1:
+                raise NoSuchConfig(f"{collection}:{record_id}")
+        elif item.new_doc is not None:
             if item.seed_missing:
                 if self._get_record(collection, record_id, session=session) is not None:
                     raise StaleLive(f"{collection}:{record_id} reappeared before restore")
@@ -523,6 +527,16 @@ class MongoAdapter:
 
     def now(self) -> datetime:
         return datetime.now(timezone.utc)
+
+    def prepare_insert(self, collection: str, doc: dict[str, Any]) -> dict[str, Any]:
+        """Give a new doc its `_id` up front when `_id` is hashed (not in ignore_fields), so the
+        version cfgit records matches what Mongo stores."""
+        coll = self.project.collection(collection)
+        if "_id" in doc or "_id" not in strip_for_hash({"_id": None}, coll):
+            return doc
+        from bson import ObjectId
+
+        return {"_id": ObjectId(), **doc}
 
     def extended_json_hooks(self) -> dict[str, Any]:
         """Builders for Extended JSON wrappers that need BSON types (see cfg.core.codec)."""
