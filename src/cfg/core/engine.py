@@ -812,7 +812,8 @@ class Engine:
             expected_live_oid=expected_live,
             make_head=True,
         )
-        self._notify(notify_op, message, [self._change_event(ref, live, doc, coll, result.seq, result.oid)])
+        self._notify(notify_op, message, [self._change_event(ref, live, doc, coll, result.seq, result.oid)],
+                     from_env=(meta.get("promoted_from") or {}).get("env"))
         return {"state": "committed", "oid": result.oid, "seq": result.seq}
 
     def commit_preview(
@@ -1184,7 +1185,8 @@ class Engine:
             seed_missing=True,
         )
         notify_op = "promote" if "promoted_from" in (extra_meta or {}) else "add"
-        self._notify(notify_op, message, [self._change_event(ref, None, doc, coll, result.seq, result.oid)])
+        self._notify(notify_op, message, [self._change_event(ref, None, doc, coll, result.seq, result.oid)],
+                     from_env=((extra_meta or {}).get("promoted_from") or {}).get("env"))
         return {"state": "added", "oid": result.oid, "seq": result.seq}
 
     def rm(self, ref: RecordRef, *, message: str, dry_run: bool = False) -> dict[str, Any]:
@@ -1841,7 +1843,9 @@ class Engine:
             "changes": changes,
         }
 
-    def _notify(self, op: str, message: str, events: list[dict[str, Any]]) -> None:
+    def _notify(
+        self, op: str, message: str, events: list[dict[str, Any]], *, from_env: str | None = None
+    ) -> None:
         """Hand one change event per write operation to the notifier (fail-open: a failing
         notifier never affects the write, which has already committed)."""
         notify = self.config.envs[self.env].notify
@@ -1861,6 +1865,8 @@ class Engine:
             "count": len(records),
             "records": records,
         }
+        if from_env:
+            event["from_env"] = from_env  # promote: where the version came from
         try:
             self.notifier(event)
         except Exception:  # noqa: BLE001 - notifications are best effort by contract

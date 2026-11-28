@@ -4,6 +4,7 @@ incoming webhook. Stdlib only. Best effort: a failure is reported on stderr and 
 or rolls back the write that triggered it."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 import sys
@@ -22,21 +23,115 @@ def make_notifier(cfg: NotifyConfig) -> Callable[[dict[str, Any]], None]:
         if cfg.webhook:
             _post(cfg.webhook, payload, "webhook")
         if cfg.slack_webhook:
-            _post(cfg.slack_webhook, {"text": slack_text(payload)}, "slack_webhook")
+            _post(cfg.slack_webhook, slack_message(payload), "slack_webhook")
 
     return notify
 
 
-def slack_text(event: dict[str, Any]) -> str:
+# op -> (verb, preposition before the env)
+_OP_WORDS = {
+    "commit": ("updated", "in"),
+    "promote": ("promoted", "to"),
+    "add": ("created", "in"),
+    "delete": ("deleted", "from"),
+    "restore": ("restored", "in"),
+    "merge": ("merged", "into"),
+}
+_MAX_PATHS = 8
+
+
+def slack_message(event: dict[str, Any]) -> dict[str, Any]:
+    """A Slack Block Kit message for a change event: a header naming what happened, who did
+    it and why, then the record(s), changed fields and (for a promote) the source env.
+    `text` is the plain fallback Slack shows in notifications."""
     records = event.get("records") or []
-    head = f"*[{event['env']}]* {event['author']} — {event['op']} of {event['count']} record(s): {event.get('message') or ''}"
-    lines = [head.rstrip(": ")]
-    for rec in records[:_SLACK_MAX_RECORDS]:
-        paths = ", ".join(rec.get("changed_paths") or []) or "no field changes"
-        lines.append(f"• `{rec['record']}` @{rec['seq']}: {paths}")
-    if len(records) > _SLACK_MAX_RECORDS:
-        lines.append(f"…and {len(records) - _SLACK_MAX_RECORDS} more")
-    return "\n".join(lines)
+    verb, prep = _OP_WORDS.get(event["op"], (event["op"], "in"))
+    env = event["env"]
+    if len(records) == 1:
+        subject = records[0]["record_id"]
+    else:
+        subject = f"{len(records)} records"
+    title = f"{subject} {verb} {prep} {env}"
+
+    blocks: list[dict[str, Any]] = [
+        {"type": "header", "text": {"type": "plain_text", "text": _cap(title, 150), "emoji": False}},
+    ]
+    byline = f"*{_esc(event['author'])}*"
+    if event.get("message"):
+        byline += f" · \u201c{_esc(event['message'])}\u201d"
+    blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": _cap(byline, 2000)}]})
+
+    route = f"{_esc(event['from_env'])} \u2192 {_esc(env)}" if event.get("from_env") else None
+    if len(records) == 1:
+        rec = records[0]
+        fields = [_field("Record", f"`{_esc(rec['record'])}` @{rec['seq']}")]
+        if event["op"] != "delete":
+            fields.append(_field("Changed", _paths(rec.get("changed_paths") or [])))
+        if route:
+            fields.append(_field("From", route))
+        blocks.append({"type": "section", "fields": fields})
+    else:
+        fields = [_field("Records", str(len(records)))]
+        if route:
+            fields.append(_field("From", route))
+        blocks.append({"type": "section", "fields": fields})
+        lines = [
+            f"\u2022 `{_esc(rec['record'])}` @{rec['seq']}"
+            + ("" if event["op"] == "delete" else f" \u2014 {_paths(rec.get('changed_paths') or [])}")
+            for rec in records[:_SLACK_MAX_RECORDS]
+        ]
+        if len(records) > _SLACK_MAX_RECORDS:
+            lines.append(f"\u2026and {len(records) - _SLACK_MAX_RECORDS} more")
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": _cap("\n".join(lines), 3000)}})
+
+    footer = "cfgit"
+    when = _slack_date(event.get("at"))
+    if when:
+        footer += f" \u00b7 {when}"
+    blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": footer}]})
+
+    fallback = f"{title} by {event['author']}"
+    if event.get("message"):
+        fallback += f": {event['message']}"
+    return {"text": _cap(fallback, 3000), "blocks": blocks}
+
+
+def slack_text(event: dict[str, Any]) -> str:
+    """Plain-text rendering (the Slack fallback and for logs)."""
+    return slack_message(event)["text"]
+
+
+def _field(label: str, value: str) -> dict[str, str]:
+    return {"type": "mrkdwn", "text": _cap(f"*{label}*\n{value}", 2000)}
+
+
+def _paths(paths: list[str]) -> str:
+    if not paths:
+        return "no field changes"
+    shown = ", ".join(_esc(p) for p in paths[:_MAX_PATHS])
+    return shown + (f" +{len(paths) - _MAX_PATHS} more" if len(paths) > _MAX_PATHS else "")
+
+
+def _esc(value: Any) -> str:
+    # Slack mrkdwn control characters
+    return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _cap(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "\u2026"
+
+
+def _slack_date(at: Any) -> str | None:
+    """Slack renders <!date^epoch^...|fallback> in each reader's own timezone."""
+    if not at:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return f"<!date^{int(dt.timestamp())}^{{date_short_pretty}} at {{time}}|{dt.isoformat()}>"
 
 
 def _post(raw_url: str, body: dict[str, Any], label: str) -> None:
