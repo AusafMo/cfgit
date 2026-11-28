@@ -57,7 +57,7 @@ python -m venv /tmp/cfgit-publish-smoke
 ## Publish
 
 Bump `version` in `pyproject.toml`, `plugins/cfg_impact/pyproject.toml`,
-`.claude-plugin/plugin.json` (Claude Code caches plugins by that version) and
+`plugins/cfgit/.claude-plugin/plugin.json` (the Claude Code and Codex plugin; both cache plugins by that version) and
 `packaging/claude-desktop/manifest.json` + `pyproject.toml` (the Claude Desktop bundle, which the
 publish workflow packs and attaches to the GitHub release as `cfgit.mcpb`) in the release PR.
 

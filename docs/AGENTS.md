@@ -106,12 +106,17 @@ The server finds `.cfg.toml` from `CFG_CONFIG`, else by walking up from its work
 directory. GUI-launched clients often start it elsewhere, so set `CFG_CONFIG` to an
 absolute path. Client setup:
 
+- **Claude Code in VS Code:** `vscode://anthropic.claude-code/install-plugin?plugin=cfgit&marketplace=AusafMo/cfgit`
+  opens the plugin dialog with cfgit selected.
 - **Claude Code (plugin, includes the skill):**
   `/plugin marketplace add AusafMo/cfgit`, then `/plugin install cfgit@cfgit`.
 - **Claude Code (server only):**
   `claude mcp add --transport stdio --env CFG_CONFIG=/abs/path/.cfg.toml cfgit -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp`
   (add `--scope project` to share it through `.mcp.json`).
-- **Codex CLI:** `codex mcp add cfgit --env CFG_CONFIG=/abs/path/.cfg.toml -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp`,
+- **Codex (plugin, includes the skill):** `codex plugin marketplace add AusafMo/cfgit`, then
+  `codex plugin add cfgit@cfgit` (or open `codex://plugins/install/cfgit?marketplace=cfgit` in the
+  ChatGPT desktop app). All install options, with buttons: https://ausafmo.github.io/cfgit/install/
+- **Codex CLI (server only):** `codex mcp add cfgit --env CFG_CONFIG=/abs/path/.cfg.toml -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp`,
   or in `~/.codex/config.toml`:
 
   ```toml
