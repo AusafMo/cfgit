@@ -658,6 +658,7 @@ against a safe environment.
 ## Documentation
 
 - [docs/USAGE.md](docs/USAGE.md): command flows and examples
+- [docs/UPGRADING.md](docs/UPGRADING.md): what changes when upgrading (0.4.x → 0.5.0)
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md): `.cfg.toml` reference
 - [docs/IDENTITY_AND_ATTRIBUTION.md](docs/IDENTITY_AND_ATTRIBUTION.md): identity modes and attribution limits
 - [docs/ADAPTERS.md](docs/ADAPTERS.md): Mongo and Postgres adapter details
