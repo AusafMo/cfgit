@@ -634,7 +634,9 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
         return _log(engine, args.record, limit=args.limit, since=args.since)
 
     if args.cmd == "show":
-        return engine.resolve_ref(_parse_record(args.record), args.ref), EXIT_OK
+        from cfg.interfaces.actions import show
+
+        return show(engine, args.record, args.ref)
 
     if args.cmd == "adopt":
         if args.all:
@@ -675,11 +677,11 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             result = engine.restore_system_tag(args.tag, message=args.message, dry_run=args.dry_run)
             code = _restore_exit_code(result)
             return result, code
-        if args.dry_run:
-            raise ValueError("--dry-run is only supported with system restore")
         if not args.record or not args.ref:
             raise ValueError("restore needs record and ref, or --as-of/--tag")
-        result = engine.restore(_parse_record(args.record), args.ref, message=args.message)
+        result = engine.restore(_parse_record(args.record), args.ref, message=args.message, dry_run=args.dry_run)
+        if args.dry_run:
+            return result, _restore_exit_code(result)
         code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
         return result, code
 
