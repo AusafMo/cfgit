@@ -20,7 +20,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "cfgit[mcp]",
+        "cfgit[mcp,mongo,postgres]",
         "cfg-mcp"
       ]
     }

@@ -35,7 +35,7 @@ try:  # pragma: no cover - exercised only when postgres extra is installed
     from psycopg.rows import dict_row
     from psycopg.types.json import Jsonb
 except ModuleNotFoundError as exc:  # pragma: no cover
-    raise ModuleNotFoundError("install cfgit[postgres] to use PostgresAdapter") from exc
+    raise ModuleNotFoundError("the Postgres driver is not installed: pip install 'cfgit[postgres]' (with uvx: uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp)") from exc
 
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

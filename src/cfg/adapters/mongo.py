@@ -29,7 +29,7 @@ try:  # pragma: no cover - exercised only when mongo extra is installed
     from pymongo.client_session import ClientSession
     from pymongo.errors import OperationFailure, PyMongoError
 except ModuleNotFoundError as exc:  # pragma: no cover
-    raise ModuleNotFoundError("install cfgit[mongo] to use MongoAdapter") from exc
+    raise ModuleNotFoundError("the MongoDB driver is not installed: pip install 'cfgit[mongo]' (with uvx: uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp)") from exc
 
 
 # MongoClient is thread-safe and connection-pooled by design, so one per URI can be shared
