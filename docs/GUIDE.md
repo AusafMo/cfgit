@@ -316,7 +316,7 @@ Run the MCP server:
 
 ```bash
 cfg-mcp                              # installed with the [mcp] extra
-uvx --from 'cfgit[mcp]' cfg-mcp      # or without installing
+uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp      # or without installing
 ```
 
 Add it to an agent:
@@ -327,14 +327,14 @@ Add it to an agent:
 # (older Claude Code: /plugin marketplace add AusafMo/cfgit, then /plugin install cfgit@cfgit)
 
 # Claude Code, server only
-claude mcp add --transport stdio cfgit -- uvx --from 'cfgit[mcp]' cfg-mcp
+claude mcp add --transport stdio cfgit -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp
 
 # Codex CLI
-codex mcp add cfgit -- uvx --from 'cfgit[mcp]' cfg-mcp
+codex mcp add cfgit -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp
 ```
 
 Cursor, VS Code and other clients take the same stdio command:
-`{"command": "uvx", "args": ["--from", "cfgit[mcp]", "cfg-mcp"]}`. The server finds
+`{"command": "uvx", "args": ["--from", "cfgit[mcp,mongo,postgres]", "cfg-mcp"]}`. The server finds
 `.cfg.toml` from `CFG_CONFIG` or by walking up from its working directory; when the client
 starts it elsewhere (GUI apps often do), set `CFG_CONFIG` to an absolute path in the
 server's `env`. See [AGENTS.md](AGENTS.md) for what agents should know.
@@ -345,7 +345,7 @@ server's `env`. See [AGENTS.md](AGENTS.md) for what agents should know.
 deeplink) will surface as a failed connection. Install the extra:
 
 ```bash
-pip install 'cfgit[mcp]'            # pip / venv
+pip install 'cfgit[mcp,mongo,postgres]'            # pip / venv
 pipx inject cfgit 'mcp>=1.0,<2'     # if cfgit was installed via pipx
 ```
 

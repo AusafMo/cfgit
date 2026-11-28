@@ -73,12 +73,12 @@ cfg ui                                          # local web UI
 /plugin install cfgit --marketplace AusafMo/cfgit
 
 # Codex CLI
-codex mcp add cfgit -- uvx --from 'cfgit[mcp]' cfg-mcp
+codex mcp add cfgit -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp
 ```
 
-[![Add cfgit MCP server to Cursor](https://cursor.com/deeplink/mcp-install-dark.png)](https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3BdIiwiY2ZnLW1jcCJdfQ%3D%3D)
+[![Add cfgit MCP server to Cursor](https://cursor.com/deeplink/mcp-install-dark.png)](https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3AsbW9uZ28scG9zdGdyZXNdIiwiY2ZnLW1jcCJdfQ%3D%3D)
 
-Any other MCP client: `uvx --from 'cfgit[mcp]' cfg-mcp` over stdio, with `CFG_CONFIG` set to
+Any other MCP client: `uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp` over stdio, with `CFG_CONFIG` set to
 your `.cfg.toml`. Claude Desktop: install `cfgit.mcpb` from the
 [latest release](https://github.com/AusafMo/cfgit/releases/latest). Details in
 [docs/AGENTS.md](docs/AGENTS.md).
