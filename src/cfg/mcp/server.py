@@ -270,8 +270,9 @@ def cfg_set(
         dict[str, Any] | list[dict[str, Any]] | str,
         Field(
             description=(
-                "Scalar edits as a dotted-path→value map (e.g. {\"enabled\": true, \"retry.max\": 3}),"
-                " a list of such maps, or a JSON string."
+                "Edits as a dotted-path→value map (e.g. {\"enabled\": true, \"retry.max\": 3}),"
+                " a list of {field, value, op} objects (op: set | append | remove), or a JSON string."
+                " List edits in a map: {\"orgs+=\": \"abc\"} appends if absent, {\"orgs-=\": \"abc\"} removes every match."
             )
         ),
     ],

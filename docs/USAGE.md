@@ -207,6 +207,26 @@ becomes a boolean, `n=5` an integer, `tags=["a","b"]` a list — and a `str:` pr
 string (`version=str:1.0`). Add `--dry-run` to preview. To hand-edit the whole document in your
 `$EDITOR` instead, use `cfg edit <record> -m "message"`.
 
+### List edits
+
+To add or remove one element of an array (an allowlist, tags) without retyping the list:
+
+```bash
+cfg set feature_flags:new_router orgs+=abc123 -m "enable for abc123"   # append if absent
+cfg set feature_flags:new_router orgs-=abc123 -m "disable for abc123"  # remove every occurrence
+cfg set feature_flags:new_router tags+=a tags+=b -m "two tags"         # several in one commit
+```
+
+- The field must be an array; `+=` creates it if the field is missing, `-=` on a missing field
+  does nothing.
+- Values are coerced like `=`: `ids-=5` removes the number 5, `ids-=str:5` the string "5".
+- `--dry-run` shows the resulting list.
+- The list is computed from the live document at write time. If the record changes between the
+  read and the write (another `cfg set` on the same list, say), the commit refuses with
+  `changed_outside_cfgit` instead of dropping the other change; rerun it.
+- MCP / actions: `{"orgs+=": "abc123"}` or `[{"field": "orgs", "op": "append", "value": "abc123"}]`
+  (`op` is `set`, `append` or `remove`).
+
 ## Situational awareness
 
 `cfg doctor --status` prints a one-look header of where you are pointed: resolved config file,

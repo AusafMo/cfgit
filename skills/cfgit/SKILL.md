@@ -64,7 +64,9 @@ When the user has a datastore but no `.cfg.toml` yet, help them go from zero to 
    - For a few scalar fields, prefer the fast path — no temp file needed:
      `cfg set <record> field=value other.nested=value -m "<message>" --json`.
      Values are JSON-coerced (`enabled=true`, `n=5`, `tags=["a","b"]`); prefix with `str:` to
-     force a string (`version=str:1.0`). `cfg set` fetches the LIVE doc and routes through the
+     force a string (`version=str:1.0`). For one element of a list use `orgs+=abc` (append if
+     absent) / `orgs-=abc` (remove every match) instead of rewriting the whole list.
+     `cfg set` fetches the LIVE doc and routes through the
      same commit path, so it refuses on drift exactly like `commit` (it is not a raw write).
      Add `--dry-run` to preview the field-level delta without writing.
    - For a hand edit of the whole doc, `cfg edit <record> -m "<message>"` opens it in $EDITOR.
