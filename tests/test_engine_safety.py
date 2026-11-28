@@ -27,7 +27,7 @@ from cfg.core.config import (
     SecretsConfig,
 )
 from cfg.core.engine import Engine, RecordRef, SecretBlocked
-from cfg.core.hashing import hash_doc
+from cfg.core.hashing import hash_doc, preserve_ignored
 from cfg.core.identity import Identity
 
 
@@ -746,7 +746,7 @@ class FakeAdapter:
             else:
                 # like the real adapters: secret_fields missing from the new doc keep their live value
                 current = self.records[key]
-                updated = deepcopy(new_doc)
+                updated = preserve_ignored(new_doc, current, self.project.collection(collection))
                 for path in self.project.collection(collection).secret_fields:
                     parts = path.split(".")
                     src: Any = current
