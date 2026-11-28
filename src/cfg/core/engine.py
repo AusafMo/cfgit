@@ -821,7 +821,7 @@ class Engine:
         )
         self._notify(notify_op, message, [self._change_event(ref, live, doc, coll, result.seq, result.oid)],
                      from_env=(meta.get("promoted_from") or {}).get("env"))
-        return {"state": "committed", "oid": result.oid, "seq": result.seq}
+        return _with_text_date_warnings({"state": "committed", "oid": result.oid, "seq": result.seq}, live, doc)
 
     def commit_preview(
         self,
@@ -859,7 +859,7 @@ class Engine:
         type_meta = self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message="(dry-run)")
         validation_meta = self._validation_meta(ref, _with_live_secrets(doc, live, coll), coll, message="(dry-run)")
         changes = diff_values(strip_for_hash(live, coll), strip_for_hash(doc, coll))
-        return {
+        return _with_text_date_warnings({
             "state": "would_commit",
             "type_changes": type_meta.get("type_changes", []),
             "validation_problems": validation_meta.get("validation_problems", []),
@@ -867,7 +867,7 @@ class Engine:
             "text": format_diff(changes),
             "new_oid": new_oid,
             "head_oid": expected_head,
-        }
+        }, live, doc)
 
     def build_commit_doc(
         self,
@@ -1175,13 +1175,13 @@ class Engine:
         meta.update(extra_meta or {})
         entry = self._entry(ref, doc, coll, message=message, op="add", parent_oid=expected_head, meta=meta)
         if dry_run:
-            return {
+            return _with_text_date_warnings({
                 "state": "would_add",
                 "oid": entry["oid"],
                 "doc": entry["doc"],
                 "parent_oid": expected_head,
                 "changes": diff_values({}, strip_for_hash(doc, coll)),
-            }
+            }, None, doc)
         result = self.adapter.apply(
             collection=ref.collection,
             record_id=ref.record_id,
@@ -1195,7 +1195,7 @@ class Engine:
         notify_op = "promote" if "promoted_from" in (extra_meta or {}) else "add"
         self._notify(notify_op, message, [self._change_event(ref, None, doc, coll, result.seq, result.oid)],
                      from_env=((extra_meta or {}).get("promoted_from") or {}).get("env"))
-        return {"state": "added", "oid": result.oid, "seq": result.seq}
+        return _with_text_date_warnings({"state": "added", "oid": result.oid, "seq": result.seq}, None, doc)
 
     def rm(self, ref: RecordRef, *, message: str, dry_run: bool = False) -> dict[str, Any]:
         """Delete a record's live doc and record a tombstone version (op "delete") carrying
@@ -1284,10 +1284,15 @@ class Engine:
                 f"restore the version before it, or remove the record with cfg rm"
             )
         live = self.adapter.get_record(ref.collection, ref.record_id)
+        head = self.adapter.get_head(ref.collection, ref.record_id)
         if live is None:
-            head = self.adapter.get_head(ref.collection, ref.record_id)
             if not (head and head.get("op") == "delete"):
                 raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
+        elif head and not discard_drift:
+            coll = self.config.collection(ref.collection)
+            live_oid = hash_doc(live, coll)
+            if live_oid != head.get("oid"):  # same answer the real restore gives
+                return {"state": "changed_outside_cfgit", "live_oid": live_oid, "head_oid": head.get("oid")}
         result = self._restore_many([(ref, target)], message=message, dry_run=True, source=target_ref, extra=[],
                                     discard_drift=discard_drift)
         coll = self.config.collection(ref.collection)
@@ -1393,6 +1398,8 @@ class Engine:
         drifted = live is not None and head is not None and expected_live != expected_head
         if drifted and not discard_drift:
             return {"state": "changed_outside_cfgit", "live_oid": expected_live, "head_oid": expected_head}
+        if live is not None and not drifted and head and head.get("oid") == target.get("oid"):
+            return {"state": "unchanged", "oid": head.get("oid"), "seq": head.get("seq")}
         doc = target["doc"]
         validation_meta = self._validation_meta(ref, _with_live_secrets(doc, live, coll), coll, message=message)
         meta: dict[str, Any] = {"restored_from": restored_from, **validation_meta}
@@ -1683,14 +1690,13 @@ class Engine:
                 )
                 continue
             self.adapter.add_tag(collection=ref.collection, record_id=ref.record_id, seq=head["seq"], tag=name)
-            tagged.append(
-                {
-                    "collection": ref.collection,
-                    "record_id": ref.record_id,
-                    "state": "tagged",
-                    "oid": head["oid"],
-                }
-            )
+            item = {"collection": ref.collection, "record_id": ref.record_id, "state": "tagged", "oid": head["oid"]}
+            live = self.adapter.get_record(ref.collection, ref.record_id)
+            if head.get("op") != "delete" and live is not None and hash_doc(live, self.config.collection(ref.collection)) != head["oid"]:
+                # the tag marks the last recorded version, not what is live; a restore to this
+                # tag will meet that drift
+                item["drifted"] = True
+            tagged.append(item)
         return tagged
 
     def _entry(
@@ -1999,6 +2005,32 @@ def _with_live_secrets(doc: dict[str, Any], live: dict[str, Any] | None, coll: C
 def version_content(row: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
     """A version's comparable content; a tombstone (`cfg rm`) is an absent doc."""
     return {} if row.get("op") == "delete" else strip_for_hash(row.get("doc") or {}, coll)
+
+
+_ISO_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$")
+
+
+def _with_text_date_warnings(result: dict[str, Any], live: dict[str, Any] | None, doc: dict[str, Any]) -> dict[str, Any]:
+    """Flag ISO date-time strings going into fields that do not already hold text. The type
+    guard protects fields that are dates live; a NEW field (or a create) has nothing to compare
+    against, so `"2026-12-20T00:00:00Z"` would quietly be stored as a string. Warn, don't refuse:
+    some fields really are text."""
+    found: list[str] = []
+
+    def walk(new: Any, old: Any, path: str) -> None:
+        if isinstance(new, dict):
+            for key, value in new.items():
+                walk(value, old.get(key) if isinstance(old, dict) else None, f"{path}.{key}" if path else str(key))
+        elif isinstance(new, str) and not isinstance(old, str) and _ISO_DATETIME.match(new):
+            found.append(path)
+
+    walk(doc, live or {}, "")
+    if found:
+        result["warnings"] = [
+            {"path": path, "warning": 'looks like a date but is stored as text; send {"$date": "<iso>"} to store a date'}
+            for path in found
+        ]
+    return result
 
 
 def _as_utc(value: datetime) -> datetime:

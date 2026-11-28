@@ -158,3 +158,80 @@ def test_server_ships_instructions() -> None:
 
     text = server.mcp._mcp_server.create_initialization_options().instructions
     assert "expected_live_oid" in text and "Extended JSON" in text and "discard_drift" in text
+
+
+# --- second cold-agent run ------------------------------------------------------------------
+
+
+def test_remedy_commands_and_actions_name_the_env_they_apply_to() -> None:
+    from cfg.core import remedy
+
+    nxt = remedy.next_for(state="changed_outside_cfgit", record="flags:x", env="prod").to_json()
+    assert all(cmd.startswith("cfg --env prod ") for cmd in nxt["commands"])
+    restore = next(a for a in nxt["actions"] if a["tool"] == "cfg_restore")
+    assert restore["args"] == {"env": "prod", "record": "flags:x", "ref": "=HEAD", "discard_drift": True,
+                               "message": "discard drift"}
+    src = remedy.next_for(state="source_drifted", record="flags:x", env="prod", from_env="dev").to_json()
+    assert src["commands"][0] == "cfg --env dev diff flags:x =HEAD =live"
+
+
+def test_server_refuses_a_config_other_than_the_one_it_started_with(monkeypatch, tmp_path) -> None:
+    from cfg.mcp import server
+
+    pinned = tmp_path / ".cfg.toml"
+    monkeypatch.setattr(server, "_PINNED_CONFIG", pinned)
+    monkeypatch.delenv("CFGIT_MCP_ALLOW_CONFIG_OVERRIDE", raising=False)
+    assert server._pinned(None) is None and server._pinned(str(pinned)) == str(pinned)
+    with pytest.raises(ValueError, match="pinned"):
+        server._pinned("/somewhere/else/.cfg.toml")
+    monkeypatch.setenv("CFGIT_MCP_ALLOW_CONFIG_OVERRIDE", "1")
+    assert server._pinned("/somewhere/else/.cfg.toml") == "/somewhere/else/.cfg.toml"
+
+
+def test_a_date_string_on_a_new_field_is_written_but_warned(mcp_engine) -> None:
+    server, _, adapter = mcp_engine
+    result = call(server, "cfg_set", {"record": "demo:flag", "assignments": {"ends_at": "2027-01-01T00:00:00Z"},
+                                      "message": "m"})
+    assert result["state"] == "committed"
+    assert result["data"]["warnings"][0]["path"] == "ends_at"
+
+
+def test_cli_style_assignment_string_is_accepted(mcp_engine) -> None:
+    server, _, adapter = mcp_engine
+    call(server, "cfg_set", {"record": "demo:other", "assignments": "v=5 note=str:hi", "message": "m"})
+    assert adapter.records[("demo", "other")]["v"] == 5 and adapter.records[("demo", "other")]["note"] == "hi"
+
+
+def test_adopt_dry_run_shows_the_drift_and_writes_nothing(mcp_engine) -> None:
+    server, engine, adapter = mcp_engine
+    adapter.records[("demo", "other")]["v"] = 7
+    result = call(server, "cfg_adopt", {"record": "demo:other", "dry_run": True})
+    assert result["data"][0]["state"] == "would_adopt"
+    assert result["data"][0]["changes"] == [{"path": "v", "op": "change", "before": 1, "after": 7}]
+    assert engine.status(RecordRef("demo", "other"))[0].state == "changed_outside_cfgit"
+
+
+def test_impact_of_a_proposed_document_before_writing_it(mcp_engine) -> None:
+    server, _, adapter = mcp_engine
+    adapter.records[("demo", "other")]["uses"] = "flag"
+    shown = call(server, "cfg_show", {"record": "demo:flag", "ref": "=live"})["data"]["doc"]
+    result = call(server, "cfg_impact", {"record": "demo:flag", "doc_json": shown | {"enabled": True}})
+    assert result["data"]["to"] == "(proposed)" and result["data"]["changed_paths"] == ["enabled"]
+    assert result["data"]["affected_records"][0]["record_id"] == "other"
+    assert adapter.records[("demo", "flag")]["enabled"] is False
+
+
+def test_bad_inputs_get_plain_messages(mcp_engine) -> None:
+    server, _, _ = mcp_engine
+    bad_json = call(server, "cfg_commit", {"record": "demo:other", "doc_json": "{oops", "message": "m",
+                                           "expected_live_oid": None})
+    assert "doc_json is not valid JSON" in bad_json["message"]
+    since = call(server, "cfg_log", {"record": "demo:other", "since": "yesterday"})
+    assert "7d / 12h" in since["message"]
+    assert call(server, "cfg_log", {"record": "demo:other", "since": "30m"})["status"] == "ok"
+
+
+def test_naive_and_aware_datetimes_for_the_same_instant_are_not_a_change() -> None:
+    from cfg.core.diff import diff_values
+
+    assert diff_values({"at": datetime(2026, 1, 1)}, {"at": datetime(2026, 1, 1, tzinfo=timezone.utc)}) == []

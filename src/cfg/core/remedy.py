@@ -25,20 +25,92 @@ class Next:
     commands: tuple[str, ...] = ()
     docs: str | None = None
 
-    def substitute(self, record: str | None) -> "Next":
+    def substitute(self, record: str | None, *, env: str | None = None, from_env: str | None = None) -> "Next":
+        """Fill `{record}` / `{from_env}`, and name `env` on every cfg command that does not
+        pick its own, so a remedy runs where the problem is (e.g. prod after a promote)."""
         token = record or "<collection:id>"
-        return Next(
-            why=self.why,
-            remedy=self.remedy,
-            commands=tuple(cmd.replace("{record}", token) for cmd in self.commands),
-            docs=self.docs,
-        )
+        commands = []
+        for cmd in self.commands:
+            cmd = cmd.replace("{record}", token).replace("{from_env}", from_env or "<from-env>")
+            if env and cmd.startswith("cfg ") and "--env" not in cmd:
+                cmd = f"cfg --env {env} {cmd[4:]}"
+            commands.append(cmd)
+        return Next(why=self.why, remedy=self.remedy, commands=tuple(commands), docs=self.docs)
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"why": self.why, "remedy": self.remedy, "commands": list(self.commands)}
+        actions = [a for a in (as_tool_call(cmd) for cmd in self.commands) if a is not None]
+        if actions:
+            out["actions"] = actions  # the same commands as MCP tool calls
         if self.docs:
             out["docs"] = self.docs
         return out
+
+
+# positional arguments of each verb, in order (what `cfg <verb> a b c` means as tool params)
+_POSITIONAL = {
+    "diff": ("record", "a", "b"),
+    "impact": ("record", "a", "b"),
+    "show": ("record", "ref"),
+    "restore": ("record", "ref"),
+    "adopt": ("record",),
+    "log": ("record",),
+    "status": ("record",),
+    "doctor": ("record",),
+    "export": ("record",),
+    "import": ("record",),
+    "rm": ("record",),
+    "add": ("record",),
+    "set": ("record",),
+    "tag": ("name",),
+}
+_FLAG_PARAMS = {"-m": "message", "--message": "message", "--limit": "limit", "-n": "limit",
+                "--ref": "ref", "--since": "since"}
+_BOOL_FLAGS = {"--discard-drift": "discard_drift", "--force": "force", "--dry-run": "dry_run",
+               "--all": "all_records", "--allow-type-change": "allow_type_change"}
+
+
+def as_tool_call(command: str) -> dict[str, Any] | None:
+    """`cfg --env prod restore x:y =HEAD --discard-drift -m 'why'` ->
+    {"tool": "cfg_restore", "args": {"env": "prod", "record": "x:y", "ref": "=HEAD",
+    "discard_drift": True, "message": "why"}}. None when the command has a placeholder
+    (`<...>`) or a verb/flag with no MCP equivalent, so an action is always runnable as is."""
+    import shlex
+
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return None
+    if not tokens or tokens[0] != "cfg" or any("<" in t and ">" in t for t in tokens):
+        return None
+    args: dict[str, Any] = {}
+    rest = tokens[1:]
+    while rest and rest[0] == "--env" and len(rest) > 1:
+        args["env"] = rest[1]
+        rest = rest[2:]
+    if not rest or rest[0] not in _POSITIONAL:
+        return None
+    verb, rest = rest[0], rest[1:]
+    positional: list[str] = []
+    i = 0
+    while i < len(rest):
+        token = rest[i]
+        if token in _BOOL_FLAGS:
+            args[_BOOL_FLAGS[token]] = True
+        elif token in _FLAG_PARAMS and i + 1 < len(rest):
+            value: Any = rest[i + 1]
+            args[_FLAG_PARAMS[token]] = int(value) if _FLAG_PARAMS[token] == "limit" and value.isdigit() else value
+            i += 1
+        elif token.startswith("-"):
+            return None  # a CLI-only flag (e.g. doctor --status): no faithful tool call
+        else:
+            positional.append(token)
+        i += 1
+    names = _POSITIONAL[verb]
+    if len(positional) > len(names):
+        return None
+    args.update(zip(names, positional))
+    return {"tool": f"cfg_{verb}", "args": args}
 
 
 # --- terminal states (a commit/adopt/restore returned this in `data["state"]`) -------------
@@ -66,8 +138,8 @@ _STATE_REMEDIES: dict[str, Next] = {
     ),
     "blocked": Next(
         why="A batch was refused before any write: at least one target drifted, is missing, or tripped the secret policy. Nothing was applied.",
-        remedy="Inspect the `failed` list, adopt drift / fix missing targets, then rerun the same command.",
-        commands=("cfg status", "cfg adopt {record} -m 'adopt drift before batch'"),
+        remedy="Inspect the `blocked` (or `failed`) list. For each drifted record either keep the change (adopt) or discard it (restore =HEAD --discard-drift), fix missing targets, then rerun the same command.",
+        commands=("cfg status", "cfg diff {record} =HEAD =live", "cfg adopt {record} -m 'adopt drift before batch'", "cfg restore {record} =HEAD --discard-drift -m 'discard drift before batch'"),
         docs="SKILL.md#reconcile-drift",
     ),
     "partial": Next(
@@ -119,7 +191,7 @@ _STATE_REMEDIES: dict[str, Next] = {
     "source_drifted": Next(
         why="The source record was changed outside cfgit, so its live doc is not a recorded version. Promoting it would ship an unreviewed change. Nothing was written.",
         remedy="Adopt the change in the source env first (then promote), or promote a recorded version with --ref @<seq> / =HEAD.",
-        commands=("cfg --env <from> diff {record} =HEAD =live", "cfg --env <from> adopt {record} -m 'adopt before promote'"),
+        commands=("cfg --env {from_env} diff {record} =HEAD =live", "cfg --env {from_env} adopt {record} -m 'adopt before promote'"),
     ),
     "dry_run": Next(
         why="Dry run: this is what would change. Nothing was written.",
@@ -275,6 +347,8 @@ def next_for(
     error_class: str | None = None,
     record: str | None = None,
     message: str | None = None,
+    env: str | None = None,
+    from_env: str | None = None,
 ) -> Next | None:
     """Resolve the remedy for an outcome, with `{record}` substituted. Returns None when the
     outcome needs no guidance (clean success, or an unknown state)."""
@@ -285,7 +359,7 @@ def next_for(
         nxt = _STATE_REMEDIES.get(state)
     if nxt is None:
         return None
-    return nxt.substitute(record)
+    return nxt.substitute(record, env=env, from_env=from_env)
 
 
 def render_text(nxt: Next) -> str:
