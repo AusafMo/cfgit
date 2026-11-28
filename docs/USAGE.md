@@ -153,9 +153,33 @@ cfg diff agent_configs:agent_planner =HEAD =live
 Then adopt or resolve manually.
 
 `commit`, `import`, and `adopt` also scan the would-be-stored document for
-secret-shaped fields and values from `[secrets]`. Fields in `secret_fields` are
-stripped before history. Use `--allow-secret` only for intentional fixtures or
-false positives; cfgit records that override in history metadata.
+secret-shaped fields and values from `[secrets]`. Field-name rules apply to string
+values only (a numeric `pixels_per_token` is not a secret); value rules always apply.
+Fields in `secret_fields` are stripped before history. Use `--allow-secret` only for
+intentional fixtures or false positives; cfgit records that override in history metadata.
+
+### Dates and other typed values
+
+JSON has no datetime, decimal or ObjectId, so cfgit uses MongoDB Extended JSON wherever a
+document leaves as a file and comes back:
+
+- `cfg export` (artifact `version: 2`) and the `cfg edit` temp file write
+  `{"$date": "2026-11-19T08:30:00.123000Z"}`, `{"$numberDecimal": "1.50"}`, `{"$oid": "..."}`.
+- Every write path (`commit`, `--bulk-from`, `import --from`, `set`, `edit`, MCP) decodes those
+  wrappers at any depth (`$date` also accepts epoch millis and `{"$numberLong": ...}`). Plain ISO
+  strings are never guessed into dates.
+- A write that would replace a live datetime/decimal/ObjectId with another type (for example
+  an ISO string produced by `json.dumps(..., default=str)`) is refused with
+  `TypeChangeBlocked`, listing every path. Hashes render both forms identically, so without the
+  guard the change would be invisible in `diff` and `--dry-run`. `--allow-type-change` overrides
+  it and is recorded in history metadata (`allow_type_change`, `type_changes`).
+- `diff` and `--dry-run` mark type-only changes, e.g. `change meta.at (datetime -> str)`.
+- `commit --bulk-from --dry-run` reports every blocked row as `type_change_blocked` instead of
+  stopping at the first.
+
+Export files from 0.4.7 and earlier (`version: 1`) hold dates as plain strings; importing one
+over records that hold real datetimes is refused by the guard. Convert those fields to
+`{"$date": ...}` first, or re-export with the current version.
 
 ## Preview a commit
 

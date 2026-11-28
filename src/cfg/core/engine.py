@@ -13,6 +13,7 @@ from typing import Any, Callable, TypeVar
 
 from cfg.adapters.base import ApplyItem, AtomicityUnavailable, NoSuchConfig, StorageAdapter
 from cfg.core.authz import authorize_mutation
+from cfg.core.codec import decode_extended_json, encode_extended_json, type_losses
 from cfg.core.config import CollectionConfig, ProjectConfig
 from cfg.core.diff import diff_values, format_diff
 from cfg.core.hashing import hash_doc, stored_doc, strip_for_hash
@@ -37,6 +38,15 @@ class StatusRow:
 
 class SecretBlocked(ValueError):
     """A configured secret deny-list matched a document about to enter history."""
+
+
+class TypeChangeBlocked(ValueError):
+    """A write would replace a live datetime/decimal/ObjectId with a different type (usually a
+    string from a JSON round-trip). Hashing renders both the same, so it is refused by default."""
+
+    def __init__(self, type_changes: list[dict[str, str]], message: str) -> None:
+        super().__init__(message)
+        self.type_changes = type_changes
 
 
 class BranchingDisabled(ValueError):
@@ -172,6 +182,7 @@ class Engine:
         *,
         message: str,
         allow_secret: bool = False,
+        allow_type_change: bool = False,
     ) -> dict[str, Any]:
         self._authorize("commit")
         self._ensure_branching()
@@ -184,6 +195,7 @@ class Engine:
             doc,
             message=message,
             allow_secret=allow_secret,
+            allow_type_change=allow_type_change,
         )
         if plan["state"] != "ready":
             return {key: value for key, value in plan.items() if key != "branch_ref"}
@@ -207,6 +219,7 @@ class Engine:
         *,
         message: str,
         allow_secret: bool = False,
+        allow_type_change: bool = False,
     ) -> dict[str, Any]:
         self._authorize("commit")
         self._ensure_branching()
@@ -231,6 +244,7 @@ class Engine:
                 doc,
                 message=message,
                 allow_secret=allow_secret,
+                allow_type_change=allow_type_change,
                 bulk_index=index,
                 bulk_count=len(items),
             )
@@ -595,10 +609,11 @@ class Engine:
                     "record_id": item.record_id,
                     "head_seq": head.get("seq") if head else None,
                     "head_oid": head.get("oid") if head else None,
-                    "doc": live,
+                    "doc": encode_extended_json(live),
                 }
             )
-        return {"version": 1, "kind": "cfgit-export", "count": len(items), "items": items}
+        # v2: docs are Extended JSON ({"$date": ...}) so datetimes survive the round-trip
+        return {"version": 2, "kind": "cfgit-export", "count": len(items), "items": items}
 
     def doctor(self, ref: RecordRef | None = None, *, large_field_bytes: int = 20000) -> dict[str, Any]:
         """Read-only preflight. Walks live records and reports what would trip an
@@ -714,10 +729,12 @@ class Engine:
         *,
         message: str,
         allow_secret: bool = False,
+        allow_type_change: bool = False,
     ) -> dict[str, Any]:
         self._authorize("commit")
         self._ensure_atomic("commit")
         coll = self.config.collection(ref.collection)
+        doc = self.decode_doc(doc)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
@@ -730,6 +747,7 @@ class Engine:
         if head and new_oid == expected_head:
             return {"state": "noop", "oid": new_oid, "seq": head.get("seq")}
         meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
+        meta.update(self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message))
         entry = self._entry(ref, doc, coll, message=message, op="commit", parent_oid=expected_head, meta=meta)
         result = self.adapter.apply(
             collection=ref.collection,
@@ -748,6 +766,7 @@ class Engine:
         doc: dict[str, Any],
         *,
         allow_secret: bool = False,
+        allow_type_change: bool = False,
     ) -> dict[str, Any]:
         """Dry-run of `commit` on the main-branch path: same guard order, no write.
 
@@ -757,6 +776,7 @@ class Engine:
         """
         self._authorize("commit")
         coll = self.config.collection(ref.collection)
+        doc = self.decode_doc(doc)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
@@ -770,9 +790,11 @@ class Engine:
             return {"state": "noop", "oid": new_oid, "seq": head.get("seq")}
         # secret policy must fire in preview too, so it is not a surprise at commit time
         self._secret_meta(doc, coll, allow_secret=allow_secret, message="(dry-run)")
+        type_meta = self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message="(dry-run)")
         changes = diff_values(strip_for_hash(live, coll), strip_for_hash(doc, coll))
         return {
             "state": "would_commit",
+            "type_changes": type_meta.get("type_changes", []),
             "changes": changes,
             "text": format_diff(changes),
             "new_oid": new_oid,
@@ -802,6 +824,7 @@ class Engine:
         *,
         message: str,
         allow_secret: bool = False,
+        allow_type_change: bool = False,
     ) -> dict[str, Any]:
         """Commit multiple full documents as one operator intent.
 
@@ -830,6 +853,7 @@ class Engine:
                 doc,
                 message=message,
                 allow_secret=allow_secret,
+                allow_type_change=allow_type_change,
                 bulk_index=index,
                 bulk_count=total,
             )
@@ -905,10 +929,12 @@ class Engine:
         *,
         message: str,
         allow_secret: bool,
+        allow_type_change: bool = False,
         bulk_index: int | None = None,
         bulk_count: int | None = None,
     ) -> dict[str, Any]:
         coll = self.config.collection(ref.collection)
+        doc = self.decode_doc(doc)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             return {"ref": ref, "state": "missing"}
@@ -926,6 +952,7 @@ class Engine:
         if head and new_oid == expected_head:
             return {"ref": ref, "state": "noop", "oid": new_oid, "seq": head.get("seq")}
         meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
+        meta.update(self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message))
         if bulk_index is not None and bulk_count is not None:
             meta = {**meta, "bulk_commit": {"index": bulk_index, "count": bulk_count}}
         entry = self._entry(ref, doc, coll, message=message, op="commit", parent_oid=expected_head, meta=meta)
@@ -946,10 +973,12 @@ class Engine:
         *,
         message: str,
         allow_secret: bool,
+        allow_type_change: bool = False,
         bulk_index: int | None = None,
         bulk_count: int | None = None,
     ) -> dict[str, Any]:
         coll = self.config.collection(ref.collection)
+        doc = self.decode_doc(doc)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             return {"branch_ref": branch_ref, "ref": ref, "state": "missing"}
@@ -983,6 +1012,7 @@ class Engine:
             "base_live_oid": expected_live,
             "runtime_mutated": False,
             **self._secret_meta(doc, coll, allow_secret=allow_secret, message=message),
+            **self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message),
         }
         if bulk_index is not None and bulk_count is not None:
             meta["bulk_commit"] = {"index": bulk_index, "count": bulk_count}
@@ -1456,6 +1486,41 @@ class Engine:
             "secret_policy": self.config.secrets.on_match,
         }
 
+    def decode_doc(self, doc: dict[str, Any]) -> dict[str, Any]:
+        """Decode Extended JSON wrappers (`{"$date": ...}` etc.) at every depth, using the
+        adapter's hooks for driver-specific types."""
+        hooks_fn = getattr(self.adapter, "extended_json_hooks", None)
+        return decode_extended_json(doc, hooks_fn() if callable(hooks_fn) else None)
+
+    def _type_change_meta(
+        self,
+        live: dict[str, Any],
+        doc: dict[str, Any],
+        coll: CollectionConfig,
+        *,
+        allow_type_change: bool,
+        message: str,
+    ) -> dict[str, Any]:
+        losses = type_losses(strip_for_hash(live, coll), strip_for_hash(doc, coll))
+        if not losses:
+            return {}
+        if not allow_type_change:
+            shown = ", ".join(f"{x['path']} ({x['before_type']} -> {x['after_type']})" for x in losses[:8])
+            more = f" and {len(losses) - 8} more" if len(losses) > 8 else ""
+            raise TypeChangeBlocked(
+                losses,
+                f"write would change the type of {len(losses)} live field(s): {shown}{more}. "
+                f"Hashes treat these as equal, so the change would be invisible in diffs. "
+                f'Send dates as {{"$date": "..."}} (what `cfg export` writes), or rerun with '
+                f"--allow-type-change if this is intentional."
+            )
+        return {
+            "allow_type_change": True,
+            "allow_type_change_author": self.author,
+            "allow_type_change_reason": _require_message(message),
+            "type_changes": losses,
+        }
+
     def _history_meta(self, meta: dict[str, Any] | None = None) -> dict[str, Any]:
         out = {"identity": self.identity.history_meta()}
         out.update(meta or {})
@@ -1550,7 +1615,9 @@ def _secret_matches(
     compiled = [(pattern, re.compile(pattern)) for pattern in value_patterns]
     for path, value in _walk_doc(doc):
         basename = path.rsplit(".", 1)[-1].split("[", 1)[0]
-        for pattern in field_patterns:
+        # a credential-looking NAME only matters when the value could hold a credential:
+        # `pixels_per_token = 4096` is a number, not a secret
+        for pattern in field_patterns if isinstance(value, str) else ():
             if fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(basename, pattern):
                 matches.append({"path": path, "kind": "field", "pattern": pattern})
                 break

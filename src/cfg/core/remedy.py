@@ -147,6 +147,12 @@ _ERROR_REMEDIES: dict[str, Next] = {
         commands=("cfg doctor",),
         docs="CONFIGURATION.md",
     ),
+    "TypeChangeBlocked": Next(
+        why="The write would replace a live datetime/decimal/ObjectId with another type (usually an ISO string from a JSON round-trip). Hashes treat them as equal, so the change would be invisible.",
+        remedy='Send those values as Extended JSON ({"$date": "..."}, which `cfg export` and `cfg edit` emit), or rerun with --allow-type-change if the type change is intended.',
+        commands=("cfg export {record}",),
+        docs="USAGE.md",
+    ),
     "BranchingDisabled": Next(
         why="This command needs branching, which is not enabled for this project/env.",
         remedy="Enable branching in .cfg.toml, or run the operation on the main branch.",

@@ -13,6 +13,7 @@ import re
 import threading
 from typing import Any
 
+from cfg.core.codec import canonical_datetime
 from cfg.adapters.base import (
     AmbiguousConfig,
     ApplyItem,
@@ -857,10 +858,9 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_jsonable(v) for v in value]
     if isinstance(value, datetime):
-        dt = value
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc).isoformat()
+        # the same string hashing renders, so a datetime written into jsonb reads back with
+        # the oid it was committed under (no phantom drift)
+        return canonical_datetime(value)
     return value
 
 

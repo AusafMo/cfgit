@@ -108,7 +108,7 @@ def test_bulk_commit_preview_reports_per_record_and_writes_nothing():
     ]
     preview = actions.bulk_commit_preview(engine, items)
     assert preview["state"] == "dry_run"
-    assert preview["summary"] == {"total": 2, "would_commit": 1, "drift": 0, "noop": 1}
+    assert preview["summary"] == {"total": 2, "would_commit": 1, "drift": 0, "noop": 1, "type_change_blocked": 0}
     assert len(adapter.history) == before  # nothing written
 
 
