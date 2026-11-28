@@ -399,6 +399,8 @@ cfg set <record> field=value nested.field=value list+=item list-=item -m "messag
 cfg edit <record> -m "message"
 cfg add <record> --from <file.json> -m "message"
 cfg rm <record> -m "message" [--dry-run] [--force]
+cfg promote <record> --from dev --to prod [--ref @seq] -m "message" [--dry-run]
+cfg promote --tag <tag> --from dev --to prod -m "message"
 cfg branch list
 cfg branch create <name> --from main
 cfg branch delete <name>
@@ -540,6 +542,7 @@ Tools include:
 - `cfg_set`
 - `cfg_add`
 - `cfg_rm`
+- `cfg_promote`
 - `cfg_export`
 - `cfg_import`
 - `cfg_branch_list`

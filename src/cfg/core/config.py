@@ -29,6 +29,8 @@ class CollectionConfig:
     # write-time validator: a JSON Schema file (relative to the config file) or "module:function"
     validate_schema: str | None = None
     validate_python: str | None = None
+    # dotted paths `cfg promote` never copies between envs (endpoints, keys, env-local ids)
+    promote_ignore: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -200,6 +202,7 @@ def _load_collection(data: dict[str, Any]) -> CollectionConfig:
         ignore_patterns=tuple(str(x) for x in ignore_patterns),
         ignore_paths=tuple(str(x) for x in data.get("ignore_paths", ())),
         secret_fields=tuple(str(x) for x in secret_fields),
+        promote_ignore=tuple(str(x) for x in data.get("promote_ignore", ())),
         **_load_validate(data.get("validate"), str(data["name"])),
     )
 
