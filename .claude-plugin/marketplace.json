@@ -1,11 +1,13 @@
 {
   "name": "cfgit",
   "description": "cfgit: git-style versioning for live database records (MCP server + skill)",
-  "owner": { "name": "AusafMo" },
+  "owner": {
+    "name": "AusafMo"
+  },
   "plugins": [
     {
       "name": "cfgit",
-      "source": "./",
+      "source": "./plugins/cfgit",
       "description": "cfgit MCP server (run with uvx) and the cfgit agent skill"
     }
   ]

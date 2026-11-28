@@ -208,3 +208,10 @@ def test_cli_prints_write_results_as_text_not_json(capsys) -> None:
     assert "warning: starts: looks like a date" in out and "{" not in out
     cli._emit({"atomic": True, "reason": "ok"}, json_mode=False)
     assert capsys.readouterr().out == "atomic: True\nreason: ok\n"
+
+
+def test_plugin_skill_copy_matches_the_canonical_skill() -> None:
+    # plugins/cfgit is what Claude Code and Codex install; its skill must not drift from skills/cfgit
+    canonical = (ROOT / "skills" / "cfgit" / "SKILL.md").read_text(encoding="utf-8")
+    shipped = (ROOT / "plugins" / "cfgit" / "skills" / "cfgit" / "SKILL.md").read_text(encoding="utf-8")
+    assert shipped == canonical, "copy skills/cfgit/SKILL.md to plugins/cfgit/skills/cfgit/SKILL.md"
