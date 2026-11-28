@@ -171,8 +171,10 @@ def test_remedy_commands_and_actions_name_the_env_they_apply_to() -> None:
     restore = next(a for a in nxt["actions"] if a["tool"] == "cfg_restore")
     assert restore["args"] == {"env": "prod", "record": "flags:x", "ref": "=HEAD", "discard_drift": True,
                                "message": "discard drift"}
+    assert restore["writes"] is True  # suggestions that write say so
+    assert "writes" not in next(a for a in nxt["actions"] if a["tool"] == "cfg_diff")
     src = remedy.next_for(state="source_drifted", record="flags:x", env="prod", from_env="dev").to_json()
-    assert src["commands"][0] == "cfg --env dev diff flags:x =HEAD =live"
+    assert src["commands"][0] == "cfg --env dev diff flags:x '=HEAD' '=live'"  # zsh-safe
 
 
 def test_server_refuses_a_config_other_than_the_one_it_started_with(monkeypatch, tmp_path) -> None:
@@ -235,3 +237,34 @@ def test_naive_and_aware_datetimes_for_the_same_instant_are_not_a_change() -> No
     from cfg.core.diff import diff_values
 
     assert diff_values({"at": datetime(2026, 1, 1)}, {"at": datetime(2026, 1, 1, tzinfo=timezone.utc)}) == []
+
+
+# --- third cold-agent run -------------------------------------------------------------------
+
+
+def test_assignment_strings_keep_json_values_and_spaces(mcp_engine) -> None:
+    server, _, adapter = mcp_engine
+    call(server, "cfg_set", {"record": "demo:flag", "assignments": 'owners+=["b","c"] note=two words here',
+                             "message": "m"})
+    assert adapter.records[("demo", "flag")]["owners"] == ["a", "b", "c"]
+    assert adapter.records[("demo", "flag")]["note"] == "two words here"
+    call(server, "cfg_set", {"record": "demo:flag", "assignments": ["note=x", "enabled=true"], "message": "m"})
+    assert adapter.records[("demo", "flag")]["enabled"] is True
+
+
+def test_date_only_strings_are_warned_too(mcp_engine) -> None:
+    server, _, _ = mcp_engine
+    result = call(server, "cfg_set", {"record": "demo:flag", "assignments": {"review_at": "2027-01-05"},
+                                      "message": "m"})
+    assert result["data"]["warnings"][0]["path"] == "review_at"
+
+
+def test_writes_to_a_needs_approval_env_carry_a_warning(mcp_engine) -> None:
+    server, engine, _ = mcp_engine
+    env = engine.config.envs["dev"]
+    object.__setattr__(env, "needs_approval", True)
+    result = call(server, "cfg_set", {"record": "demo:flag", "assignments": {"enabled": True}, "message": "m"})
+    assert result["state"] == "committed" and "needs_approval" in result["warnings"][0]
+    preview = call(server, "cfg_set", {"record": "demo:flag", "assignments": {"enabled": False}, "message": "m",
+                                       "dry_run": True})
+    assert "warnings" not in preview

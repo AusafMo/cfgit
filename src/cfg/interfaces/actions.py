@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, is_dataclass
 from datetime import datetime, time, timedelta, timezone
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -461,6 +462,26 @@ def _coerce_value(raw: str) -> Any:
         return raw
 
 
+_ASSIGNMENT_KEY = re.compile(r"(?:^|\s)([A-Za-z_][\w.\-]*(?:\+=|-=|=))")
+
+
+def _split_assignment_string(text: str) -> list[str]:
+    """`"retry.max=5 tools+=[\"a\",\"b\"] note=two words"` -> one `field=value` token per key.
+    A value runs to the next ` key=` (so it may hold spaces and JSON as written); it is never
+    shell-unquoted, which used to turn `["a","b"]` into the string `[a,b]`."""
+    starts = list(_ASSIGNMENT_KEY.finditer(text))
+    if not starts or text[: starts[0].start()].strip():
+        raise ValueError(
+            'assignments must be an object ({"retry.max": 5}), a list of {field, value, op}, '
+            'or "field=value" pairs separated by spaces'
+        )
+    tokens = []
+    for i, match in enumerate(starts):
+        end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
+        tokens.append(text[match.start(1):end].strip())
+    return tokens
+
+
 def _assignments_from_payload(value: Any) -> list[tuple[str, Any]]:
     """Accept assignments as a dict {path: typed_value} (MCP), a list of `field=value` strings
     (CLI), or a JSON string of either."""
@@ -470,16 +491,7 @@ def _assignments_from_payload(value: Any) -> list[tuple[str, Any]]:
         try:
             value = json.loads(value)
         except json.JSONDecodeError:
-            # CLI spelling: "retry.max=5 enabled=true orgs+=abc"
-            import shlex
-
-            tokens = shlex.split(value)
-            if not tokens or not all("=" in token for token in tokens):
-                raise ValueError(
-                    'assignments must be an object ({"retry.max": 5}), a list of {field, value, op}, '
-                    'or CLI-style "field=value" pairs'
-                ) from None
-            return parse_assignments(tokens)
+            return parse_assignments(_split_assignment_string(value))
     if isinstance(value, dict):
         # {"orgs+=": "abc"} / {"orgs-=": "abc"} are list edits, like the CLI tokens
         out: list[tuple[str, Any]] = []
@@ -772,6 +784,12 @@ def pr_close(engine: Engine, pr_id: str) -> tuple[dict[str, Any], int]:
 
 def pr_merge(engine: Engine, pr_id: str, *, message: str | None = None) -> tuple[dict[str, Any], int]:
     result = engine.pr_merge(pr_id, message=message)
+    if result.get("state") == "changed_outside_cfgit":
+        result["hint"] = (
+            "main has drift on this record. Discarding it (restore =HEAD --discard-drift) keeps this PR "
+            "mergeable; adopting it moves main, which makes the PR stale, so the change then has to be "
+            "re-committed on the branch from the adopted version and opened as a new PR."
+        )
     # anything but a merge (stale, changed_outside_cfgit, ...) is a refusal: runtime unchanged
     return result, EXIT_OK if result.get("state") == "merged" else EXIT_DIRTY
 

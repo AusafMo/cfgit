@@ -34,6 +34,8 @@ class Next:
             cmd = cmd.replace("{record}", token).replace("{from_env}", from_env or "<from-env>")
             if env and cmd.startswith("cfg ") and "--env" not in cmd:
                 cmd = f"cfg --env {env} {cmd[4:]}"
+            # zsh expands a bare `=word`, so refs are quoted to paste into any shell
+            cmd = " ".join(f"'{tok}'" if tok.startswith("=") else tok for tok in cmd.split(" "))
             commands.append(cmd)
         return Next(why=self.why, remedy=self.remedy, commands=tuple(commands), docs=self.docs)
 
@@ -110,7 +112,15 @@ def as_tool_call(command: str) -> dict[str, Any] | None:
     if len(positional) > len(names):
         return None
     args.update(zip(names, positional))
-    return {"tool": f"cfg_{verb}", "args": args}
+    action: dict[str, Any] = {"tool": f"cfg_{verb}", "args": args}
+    if verb in _WRITE_VERBS:
+        # a remedy that writes is a suggestion: preview it (dry_run) and confirm with the user,
+        # above all in a production env, before running it
+        action["writes"] = True
+    return action
+
+
+_WRITE_VERBS = {"adopt", "restore", "import", "rm", "add", "set", "tag"}
 
 
 # --- terminal states (a commit/adopt/restore returned this in `data["state"]`) -------------
@@ -173,9 +183,9 @@ _STATE_REMEDIES: dict[str, Next] = {
         commands=("cfg log {record}",),
     ),
     "stale": Next(
-        why="The branch moved after this PR was created, so the merge base is out of date.",
-        remedy="Close this PR and open a new one from the current branch tip (pr close, then pr create), then merge.",
-        commands=(),
+        why="This PR no longer matches what it would change: main moved after the record was committed on the branch (often because drift was adopted), or the branch got new commits after the PR was opened. Nothing was merged.",
+        remedy="Re-apply the change on top of current main: read the record from main (show =live), commit your edited doc to the branch again, then open a new PR (close this one) and merge that.",
+        commands=("cfg show {record} =live", "cfg pr list"),
         docs="SKILL.md",
     ),
     "would_commit": Next(
@@ -246,8 +256,8 @@ _ERROR_REMEDIES: dict[str, Next] = {
     ),
     "TypeChangeBlocked": Next(
         why="The write would replace a live datetime/decimal/ObjectId with another type (usually an ISO string from a JSON round-trip). Hashes treat them as equal, so the change would be invisible.",
-        remedy='Send those values as Extended JSON ({"$date": "..."}, which `cfg export` and `cfg edit` emit), or rerun with --allow-type-change if the type change is intended.',
-        commands=("cfg export {record}",),
+        remedy='Send those values as Extended JSON ({"$date": "..."}, {"$numberDecimal": "..."}, {"$oid": "..."}); `cfg show <record> =live` returns the doc in that form. Rerun with --allow-type-change only if the type change is intended.',
+        commands=("cfg show {record} =live",),
         docs="USAGE.md",
     ),
     "ValidationFailed": Next(
