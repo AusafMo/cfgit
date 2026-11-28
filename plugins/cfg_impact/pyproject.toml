@@ -1,6 +1,6 @@
 [project]
 name = "cfgit-impact"
-version = "0.5.0"
+version = "0.5.1"
 description = "Optional cfgit plugin for deterministic system-impact summaries and opt-in LLM narration of database record diffs"
 readme = "README.md"
 requires-python = ">=3.11"
