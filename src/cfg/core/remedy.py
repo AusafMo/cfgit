@@ -146,6 +146,11 @@ _ERROR_REMEDIES: dict[str, Next] = {
         commands=("cfg doctor --status",),
         docs="ADAPTERS.md",
     ),
+    "CommitOutcomeUnknown": Next(
+        why="The database lost the commit acknowledgement and cfgit could not read back whether the write landed (the connection or the store went away mid-commit).",
+        remedy="Check history for the record: if the seq in data.records is there, the write landed; if not, nothing changed and the same command is safe to rerun (a blind rerun of a write that did land is refused as changed_outside_cfgit, never applied twice).",
+        commands=("cfg log {record} --limit 3", "cfg status {record}"),
+    ),
     "NoSuchConfig": Next(
         why="cfgit needed a live record (or a valid ref) and could not find one.",
         remedy="Check the collection/id and --env; for a bad ref, list history to find a valid seq or tag.",

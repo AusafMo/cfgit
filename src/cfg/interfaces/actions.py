@@ -8,7 +8,14 @@ import json
 from pathlib import Path
 from typing import Any
 
-from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfig, StaleHead, StaleLive
+from cfg.adapters.base import (
+    AmbiguousConfig,
+    AtomicityUnavailable,
+    CommitOutcomeUnknown,
+    NoSuchConfig,
+    StaleHead,
+    StaleLive,
+)
 from cfg.core.authz import PermissionDenied, permission_role
 from cfg.core.codec import encode_extended_json
 from cfg.core.config import ProjectConfig, load_config
@@ -94,6 +101,10 @@ def envelope(fn, *args, record: str | None = None, **kwargs) -> dict[str, Any]:
         return _error("identity_required", EXIT_FORBIDDEN, exc, record=record)
     except AtomicityUnavailable as exc:
         return _error("atomicity_unavailable", EXIT_STORAGE, exc, record=record)
+    except CommitOutcomeUnknown as exc:
+        env = _error("commit_unknown", EXIT_STORAGE, exc, record=record)
+        env["data"] = {"records": to_json(exc.records)}
+        return env
     except NoSuchConfig as exc:
         return _error("not_found", EXIT_NOT_FOUND, exc, record=record)
     except (BranchingDisabled, SecretBlocked, ValueError, FileNotFoundError, KeyError) as exc:

@@ -11,7 +11,14 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfig, StaleHead, StaleLive
+from cfg.adapters.base import (
+    AmbiguousConfig,
+    AtomicityUnavailable,
+    CommitOutcomeUnknown,
+    NoSuchConfig,
+    StaleHead,
+    StaleLive,
+)
 from cfg.core.authz import PermissionDenied, permission_role
 from cfg.core.codec import encode_extended_json
 from cfg.core.config import ProjectConfig, load_config
@@ -114,6 +121,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_FORBIDDEN
     except AtomicityUnavailable as exc:
         _emit_error("atomicity_unavailable", str(exc), args, exc=exc)
+        return EXIT_STORAGE
+    except CommitOutcomeUnknown as exc:
+        _emit_error("commit_unknown", str(exc), args, exc=exc)
         return EXIT_STORAGE
     except NoSuchConfig as exc:
         _emit_error("not_found", str(exc), args, exc=exc)
