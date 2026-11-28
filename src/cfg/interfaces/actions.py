@@ -905,9 +905,7 @@ def _promote_one(
         result = target.commit(record, doc, message=message, allow_secret=allow_secret,
                                allow_type_change=allow_type_change, extra_meta={"promoted_from": provenance},
                                base_live_oid=hash_doc(target_live, coll))
-    from cfg.impact.overview import references
-
-    impact_info: dict[str, Any] = {"available": True, "affected_records": references(target, label)}
+    impact_info: dict[str, Any] = {"available": True, **dry_run_impact(target, label)}
     return {"collection": record.collection, "record_id": record.record_id, **result,
             "from": provenance, "to": target.env, "impact": impact_info}
 

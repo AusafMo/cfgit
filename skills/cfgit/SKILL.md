@@ -56,7 +56,7 @@ When the user has a datastore but no `.cfg.toml` yet, help them go from zero to 
    - `cfg diff <record> =HEAD =live --json`
    - `cfg log <record> --json`
    - Use MCP `cfg_recent_history` when you need the latest cfgit commits across all configured records before choosing a record.
-   - `cfg impact <record> =HEAD =live --json` (compares stored refs, i.e. drift; for a change you have not made yet, `--dry-run` on set/commit/promote/rm shows the same references and code `file:line` hits)
+   - `cfg impact <record> =HEAD =live --json` (drift), or `cfg impact <record> --from <proposed.json> --json` for a change you have not made yet
    - Scoped LLM review, when explicitly needed: `cfg impact <record> =HEAD =live --against <related-record> --llm --json`
    - If history lookup reports an env mismatch, re-run against the stamped env before making changes.
 
@@ -117,7 +117,9 @@ instructions on connect; the essentials:
 - Records are `collection:id`. Refs: `=live`, `=HEAD`, `@<seq>`, `tag:<name>`, oid prefix.
   `env` defaults to `dev`: pass it explicitly for anything else, and get the user's go
   before writing to production.
-- Every write tool requires `message`. Unknown arguments are rejected (not ignored).
+- Write tools take a `message` (required on commit/bulk/set/add/rm/promote); always give a
+  real reason. Unknown arguments are rejected (not ignored). The server is pinned to the
+  `.cfg.toml` it started with: leave `config_file` unset.
 - Partial edit: `cfg_set` (dotted paths; `field+=`/`field-=` for arrays, a list value
   applies per element). It recomputes from live atomically.
 - Whole-document edit: `cfg_show(ref="=live")` → edit `data.doc` → `cfg_commit(doc_json,
@@ -125,16 +127,17 @@ instructions on connect; the essentials:
   is refused (`fields_removed`) unless `allow_remove_fields=true`. Keep Extended JSON
   values as they came from `cfg_show`.
 - Preview everything first: `dry_run=true` on `cfg_set`, `cfg_commit`, `cfg_bulk_commit`,
-  `cfg_import`, `cfg_promote`, `cfg_rm`, `cfg_restore`. Previews include `impact`
-  (referencing records and code). `cfg_rm` previews return `blocked_by_references` when
+  `cfg_import`, `cfg_promote`, `cfg_rm`, `cfg_restore`, `cfg_adopt`. Previews include
+  `impact` (referencing records and code). `cfg_impact(record, doc_json=<proposed doc>)`
+  gives the full impact report for a change before you make it. Read `warnings` (e.g. a
+  date sent as a plain string). `cfg_rm` previews return `blocked_by_references` when
   something still points at the record; show it and ask before `force=true`.
 - Drift: `cfg_adopt` keeps it, `cfg_restore(record, ref="=HEAD", discard_drift=true)`
   discards it.
 - `cfg_promote` with the default `ref="=live"` refuses a drifted source
   (`source_drifted`); adopt it in the source env or promote `@<seq>`.
-- Branch on the envelope's `status` and `state`, not on MCP errors. `next.commands` are
-  CLI spelling: `cfg <verb> <record> --flag-name -m "x"` is `cfg_<verb>(record=...,
-  flag_name=true, message="x")`. `stale_base`: re-read and redo the edit (`cfg_set`: just
+- Branch on the envelope's `status` and `state`, not on MCP errors. On a refusal, `next.actions`
+  are ready tool calls (with the right `env`); `next.commands` are the CLI spelling. `stale_base`: re-read and redo the edit (`cfg_set`: just
   rerun). `commit_unknown`: check `cfg_log` for the `seq` in `data.records` before retrying.
 
 Tools:

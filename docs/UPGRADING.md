@@ -79,7 +79,22 @@ misled. Scripts calling the MCP tools may need updating:
   id used to be recorded without it and immediately read as drift. A doc whose id or
   `live_when` value contradicts the record is refused.
 
-New: `restore --discard-drift` / `discard_drift`, single-record `restore --dry-run`,
+- **The MCP server is pinned to the `.cfg.toml` it started with.** A tool call passing another
+  `config_file` is refused; set `CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1` in the server's env to allow it.
+- **`cfg_pr_merge` refusals** (`stale`, `changed_outside_cfgit`) return status `dirty`; they said
+  `ok` with `runtime_mutated: false`.
+- **Restoring a clean record to the version it already has** returns `unchanged` and writes
+  nothing (it used to add an identical version). A single-record `restore --dry-run` on a drifted
+  record returns `changed_outside_cfgit`, like the real restore.
+- **Remedy commands name their env** (`cfg --env prod ...`), and `next.actions` carries them as
+  MCP tool calls.
+- **Datetimes in JSON output always carry an offset** (`+00:00`); naive values from Mongo used to
+  print without one. A naive and an aware datetime for the same instant are no longer a diff.
+
+New: `cfg impact --from <proposed.json>` / `cfg_impact(doc_json=...)` (impact of a change before
+making it), `adopt --dry-run`, `cfg set` over MCP accepts `"k=v"` strings, relative times
+(`7d` / `12h` / `30m`) for `restore --as-of` too, `warnings` on writes that store a date as
+text, `restore --discard-drift` / `discard_drift`, single-record `restore --dry-run`,
 `import --dry-run` for a record or `--all`, `impact` in commit/set dry runs, server
 instructions sent to MCP clients on connect, and a `commit_unknown` outcome: when the database
 loses a commit acknowledgement, cfgit reads its own history row back and reports `committed`
