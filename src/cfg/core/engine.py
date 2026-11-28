@@ -44,6 +44,8 @@ class StatusRow:
     live_oid: str | None
     head_oid: str | None
     head_seq: int | None
+    # when the current version took effect (head's valid_from); None if untracked
+    last_changed_at: datetime | None = None
 
 
 class SecretBlocked(ValueError):
@@ -524,7 +526,10 @@ class Engine:
                 state = "changed_outside_cfgit"
             else:
                 state = "clean"
-            rows.append(StatusRow(item.collection, item.record_id, state, live_oid, head_oid, head_seq))
+            last_changed_at = (head.get("valid_from") or head.get("recorded_at")) if head else None
+            rows.append(
+                StatusRow(item.collection, item.record_id, state, live_oid, head_oid, head_seq, last_changed_at)
+            )
         return sorted(rows, key=lambda r: (r.collection, r.record_id))
 
     def _batch_live_and_heads(
@@ -1473,14 +1478,45 @@ class Engine:
         right = strip_for_hash(self.resolve_ref(ref, b)["doc"], coll)
         return diff_values(left, right)
 
-    def log(self, ref: RecordRef, *, limit: int | None = None) -> list[dict[str, Any]]:
-        return self.adapter.query_history(
+    def log(
+        self,
+        ref: RecordRef,
+        *,
+        limit: int | None = None,
+        since: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """History of one record, newest first. Each entry is the stored history row (without
+        the full doc) plus `changes`: the field-level diff against the previous version
+        ([{path, op, before, after}], ignored fields excluded). A first version, and a version
+        after a tombstone, diff against an empty doc; a tombstone (`cfg rm`) shows every field
+        removed.
+        See docs/HISTORY_CONTRACT.md for the stable fields."""
+        coll = self.config.collection(ref.collection)
+        # one extra row so the oldest returned entry still has its previous version to diff
+        fetch = None if since is not None or limit is None else limit + 1
+        rows = self.adapter.query_history(
             collection=ref.collection,
             record_id=ref.record_id,
-            limit=limit,
+            limit=fetch,
             order="desc",
-            with_doc=False,
+            with_doc=True,
         )
+        if since is not None:
+            cutoff = _as_utc(since)
+            keep = [row for row in rows if _as_utc(row["recorded_at"]) >= cutoff]
+            if limit is not None:
+                keep = keep[:limit]
+        else:
+            keep = rows[:limit] if limit is not None else rows
+        entries = []
+        for index, row in enumerate(keep):
+            prev = rows[index + 1] if index + 1 < len(rows) else None
+            before = {} if prev is None or prev.get("op") == "delete" else strip_for_hash(prev.get("doc") or {}, coll)
+            after = {} if row.get("op") == "delete" else strip_for_hash(row.get("doc") or {}, coll)
+            entry = {key: value for key, value in row.items() if key != "doc"}
+            entry["changes"] = diff_values(before, after)
+            entries.append(entry)
+        return entries
 
     def recent_history(self, *, limit: int | None = 50) -> list[dict[str, Any]]:
         rows = self.adapter.query_history(limit=None, order="desc", with_doc=False)
@@ -1749,6 +1785,10 @@ def _with_live_secrets(doc: dict[str, Any], live: dict[str, Any] | None, coll: C
         if isinstance(dst, dict) and parts[-1] not in dst:
             dst[parts[-1]] = deepcopy(src)
     return out
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 def _require_message(message: str) -> str:

@@ -268,6 +268,7 @@ def _parser() -> argparse.ArgumentParser:
     p_log = sub.add_parser("log")
     p_log.add_argument("record", nargs="?")
     p_log.add_argument("-n", "--limit", type=int, default=20)
+    p_log.add_argument("--since", help="only entries recorded at/after this ISO date/time, or a relative 7d / 12h")
 
     p_show = sub.add_parser("show")
     p_show.add_argument("record")
@@ -588,7 +589,9 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             return engine.branch_log(branch, limit=args.limit), EXIT_OK
         if not args.record:
             raise ValueError("log needs a record on main, or switch/select a branch")
-        return engine.log(_parse_record(args.record), limit=args.limit), EXIT_OK
+        from cfg.interfaces.actions import log as _log
+
+        return _log(engine, args.record, limit=args.limit, since=args.since)
 
     if args.cmd == "show":
         return engine.resolve_ref(_parse_record(args.record), args.ref), EXIT_OK

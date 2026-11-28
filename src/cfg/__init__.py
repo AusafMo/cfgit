@@ -11,3 +11,12 @@ The optional LLM impact layer lives OUT of this package, in plugins/cfg_impact.
 """
 
 __version__ = "0.0.0"
+
+
+def __getattr__(name: str):
+    # stable read API (docs/HISTORY_CONTRACT.md), loaded lazily so `import cfg` stays cheap
+    if name in {"history", "heads"}:
+        from cfg import api
+
+        return getattr(api, name)
+    raise AttributeError(f"module 'cfg' has no attribute {name!r}")
