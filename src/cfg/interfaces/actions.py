@@ -13,6 +13,7 @@ from cfg.core.authz import PermissionDenied, permission_role
 from cfg.core.config import ProjectConfig, load_config
 from cfg.core.diff import format_diff
 from cfg.core.engine import BranchingDisabled, Engine, ListOp, RecordRef, SecretBlocked, TypeChangeBlocked
+from cfg.core.validation import ValidationFailed
 from cfg.core.identity import IdentityError, resolve_identity, resolve_self_asserted_author
 from cfg.core import remedy
 
@@ -439,7 +440,7 @@ def bulk_commit_preview(
     would_commit / noop / changed_outside_cfgit so the operator sees the whole blast radius of a
     collection-scale replace before applying it. Mirrors commit_many's per-record semantics."""
     results: list[dict[str, Any]] = []
-    would_change = drift = noop = type_blocked = 0
+    would_change = drift = noop = type_blocked = invalid = 0
     for ref, doc in items:
         try:
             preview = engine.commit_preview(ref, doc, allow_type_change=allow_type_change)
@@ -453,6 +454,14 @@ def bulk_commit_preview(
                 "record": f"{ref.collection}:{ref.record_id}",
                 "state": "type_change_blocked",
                 "type_changes": exc.type_changes,
+            })
+            continue
+        except ValidationFailed as exc:
+            invalid += 1
+            results.append({
+                "record": f"{ref.collection}:{ref.record_id}",
+                "state": "validation_failed",
+                "problems": exc.problems,
             })
             continue
         state = preview.get("state")
@@ -471,6 +480,7 @@ def bulk_commit_preview(
             "drift": drift,
             "noop": noop,
             "type_change_blocked": type_blocked,
+            "validation_failed": invalid,
         },
         "results": results,
     }
@@ -680,6 +690,7 @@ def impact(
 
 def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None = None) -> tuple[Any, int]:
     payload = payload or {}
+    engine.skip_validation = bool(payload.get("no_validate"))
     if name == "whoami":
         return whoami(engine)
     if name == "init":

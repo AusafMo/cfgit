@@ -101,6 +101,7 @@ def cfg_import(
     all_records: Annotated[bool, Field(description="Import every configured collection instead of a single record.")] = False,
     from_export: Annotated[dict[str, Any] | list[dict[str, Any]] | None, Field(description="A cfg_export artifact (dict or list) to restore documents from, via the drift-guarded bulk path.")] = None,
     dry_run: Annotated[bool, Field(description="Preview the change and return the would-be result without writing anything.")] = False,
+    no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
     message: Annotated[str, Field(description="Human-readable commit/operation message.")] = "initial import",
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
     allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type, e.g. an ISO string (logged). Off by default; send dates as {\"$date\": ...} instead.")] = False,
@@ -121,6 +122,7 @@ def cfg_import(
             "message": message,
             "allow_secret": allow_secret,
             "allow_type_change": allow_type_change,
+            "no_validate": no_validate,
         },
         config_file=config_file,
         env=env,
@@ -200,6 +202,7 @@ def cfg_commit(
     allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type, e.g. an ISO string (logged). Off by default; send dates as {\"$date\": ...} instead.")] = False,
     branch: Annotated[str | None, Field(description="Commit to this branch instead of main (branch commit; does not mutate runtime).")] = None,
     dry_run: Annotated[bool, Field(description="Preview the change and return the would-be result without writing anything.")] = False,
+    no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
     config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
@@ -216,6 +219,7 @@ def cfg_commit(
             "allow_type_change": allow_type_change,
             "branch": branch,
             "dry_run": dry_run,
+            "no_validate": no_validate,
         },
         config_file=config_file,
         env=env,
@@ -234,6 +238,7 @@ def cfg_bulk_commit(
     allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type, e.g. an ISO string (logged). Off by default; send dates as {\"$date\": ...} instead.")] = False,
     branch: Annotated[str | None, Field(description="Commit to this branch instead of main.")] = None,
     dry_run: Annotated[bool, Field(description="Preview the change and return the would-be result without writing anything.")] = False,
+    no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
     config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
@@ -256,6 +261,7 @@ def cfg_bulk_commit(
             "allow_type_change": allow_type_change,
             "branch": branch,
             "dry_run": dry_run,
+            "no_validate": no_validate,
         },
         config_file=config_file,
         env=env,
@@ -280,6 +286,7 @@ def cfg_set(
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
     allow_type_change: Annotated[bool, Field(description="Allow replacing a live datetime/decimal/ObjectId with a different type, e.g. an ISO string (logged). Off by default; send dates as {\"$date\": ...} instead.")] = False,
     dry_run: Annotated[bool, Field(description="Preview the change and return the would-be result without writing anything.")] = False,
+    no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
     config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
@@ -296,6 +303,7 @@ def cfg_set(
             "allow_secret": allow_secret,
             "allow_type_change": allow_type_change,
             "dry_run": dry_run,
+            "no_validate": no_validate,
         },
         config_file=config_file,
         env=env,
@@ -363,6 +371,7 @@ def cfg_add(
     message: Annotated[str, Field(description="Human-readable commit/operation message.")] = "",
     allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
     dry_run: Annotated[bool, Field(description="Validate and return the would-be version without writing anything.")] = False,
+    no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
     config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
@@ -371,7 +380,14 @@ def cfg_add(
     a live doc with that id exists. A record removed with cfg_rm can be added again."""
     return _call(
         "add",
-        {"record": record, "doc": doc_json, "message": message, "allow_secret": allow_secret, "dry_run": dry_run},
+        {
+            "record": record,
+            "doc": doc_json,
+            "message": message,
+            "allow_secret": allow_secret,
+            "dry_run": dry_run,
+            "no_validate": no_validate,
+        },
         config_file=config_file,
         env=env,
         author=author,
@@ -451,6 +467,7 @@ def cfg_restore(
         str,
         Field(description="Human-readable commit/operation message."),
     ] = "restore",
+    no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
     config_file: Annotated[
         str | None,
         Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd."),
@@ -477,6 +494,7 @@ def cfg_restore(
             "tag": tag,
             "dry_run": dry_run,
             "message": message,
+            "no_validate": no_validate,
         },
         config_file=config_file,
         env=env,
@@ -668,6 +686,7 @@ def cfg_pr_close(
 def cfg_pr_merge(
     id: Annotated[str, Field(description="The pull request id to merge.")],
     message: Annotated[str | None, Field(description="Human-readable commit/operation message.")] = None,
+    no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
     config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
@@ -678,7 +697,10 @@ def cfg_pr_merge(
     is unavailable, the envelope returns `atomicity_unavailable` and runtime is
     left unchanged.
     """
-    return _call("pr_merge", {"id": id, "message": message}, config_file=config_file, env=env, author=author)
+    return _call(
+        "pr_merge", {"id": id, "message": message, "no_validate": no_validate},
+        config_file=config_file, env=env, author=author,
+    )
 
 
 @mcp.tool()

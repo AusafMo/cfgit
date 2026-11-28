@@ -92,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         project = load_config(args.config_file)
         engine = _engine(project, args.env, author=args.author)
+        engine.skip_validation = bool(getattr(args, "no_validate", False))
         _warn_open_mode(engine, args)
         result, code = _dispatch(engine, args)
         _emit(result, json_mode=args.json, record=getattr(args, "record", None))
@@ -163,6 +164,7 @@ def _parser() -> argparse.ArgumentParser:
     p_pr_merge = pr_sub.add_parser("merge")
     p_pr_merge.add_argument("id")
     p_pr_merge.add_argument("-m", "--message", default=None)
+    p_pr_merge.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_import = sub.add_parser("import")
     p_import.add_argument("record", nargs="?")
@@ -174,6 +176,7 @@ def _parser() -> argparse.ArgumentParser:
     p_import.add_argument("--allow-type-change", action="store_true",
                         help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
     p_import.add_argument("--dry-run", action="store_true", help="with --from: preview the bulk write without applying")
+    p_import.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_export = sub.add_parser("export", help="dump live documents to a portable, re-importable JSON snapshot")
     p_export.add_argument("record", nargs="?", help="one collection:id; omit to export every configured collection")
@@ -226,6 +229,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="preview the delta and exit without writing; works with --from (single) and --bulk-from (per-record)",
     )
+    p_commit.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_set = sub.add_parser("set", help="edit fields in place; routes through commit (drift-guarded)")
     p_set.add_argument("record")
@@ -237,6 +241,7 @@ def _parser() -> argparse.ArgumentParser:
     p_set.add_argument("--allow-type-change", action="store_true",
                         help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
     p_set.add_argument("--dry-run", action="store_true", help="preview the delta without writing")
+    p_set.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_edit = sub.add_parser("edit", help="open the live document in $EDITOR and commit the delta")
     p_edit.add_argument("record")
@@ -244,6 +249,7 @@ def _parser() -> argparse.ArgumentParser:
     p_edit.add_argument("--allow-secret", action="store_true")
     p_edit.add_argument("--allow-type-change", action="store_true",
                         help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
+    p_edit.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_add = sub.add_parser("add", help="create a record: insert the live doc and record version 1")
     p_add.add_argument("record")
@@ -251,6 +257,7 @@ def _parser() -> argparse.ArgumentParser:
     p_add.add_argument("-m", "--message")
     p_add.add_argument("--allow-secret", action="store_true")
     p_add.add_argument("--dry-run", action="store_true", help="validate and show the version without writing")
+    p_add.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_rm = sub.add_parser("rm", help="delete a record, keeping a tombstone version in history")
     p_rm.add_argument("record")
@@ -279,6 +286,7 @@ def _parser() -> argparse.ArgumentParser:
     p_restore.add_argument("--tag", dest="tag")
     p_restore.add_argument("--dry-run", action="store_true")
     p_restore.add_argument("-m", "--message", required=True)
+    p_restore.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_tag = sub.add_parser("tag")
     p_tag.add_argument("name")
@@ -821,10 +829,18 @@ def _format_doctor(report: dict[str, Any]) -> str:
     sb = report.get("secret_blocks", [])
     lf = report.get("large_fields", [])
     ki = report.get("key_issues", [])
+    vf = report.get("validation_failures", [])
     lines.append(
         f"doctor: {n} live record(s) scanned — {len(sb)} secret block(s), "
-        f"{len(lf)} large field(s), {len(ki)} key issue(s)."
+        f"{len(lf)} large field(s), {len(ki)} key issue(s), {len(vf)} invalid record(s)."
     )
+    if vf:
+        lines.append("")
+        lines.append("Live records failing their collection validator (the next write to them will refuse):")
+        for row in vf:
+            lines.append(f"  {row['collection']}:{row['record_id']}")
+            for problem in row["problems"][:5]:
+                lines.append(f"    - {problem}")
     if ki:
         lines.append("")
         lines.append("Key / live-rule issues (fix id_field or live_when before import):")
