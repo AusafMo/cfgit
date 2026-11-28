@@ -540,9 +540,20 @@ class MongoAdapter:
 
     def extended_json_hooks(self) -> dict[str, Any]:
         """Builders for Extended JSON wrappers that need BSON types (see cfg.core.codec)."""
-        from bson import Decimal128, ObjectId
+        import base64
 
-        return {"$oid": ObjectId, "$numberDecimal": Decimal128}
+        from bson import Binary, Decimal128, ObjectId
+
+        def binary(raw: dict[str, Any]) -> Binary:
+            return Binary(base64.b64decode(raw["base64"]), int(str(raw.get("subType", "00")), 16))
+
+        # $uuid as binary subtype 4: encodes without a client uuidRepresentation setting
+        def uuid_binary(raw: str) -> Binary:
+            import uuid
+
+            return Binary(uuid.UUID(raw).bytes, 4)
+
+        return {"$oid": ObjectId, "$numberDecimal": Decimal128, "$binary": binary, "$uuid": uuid_binary}
 
     def _runtime_query(self, collection: str, record_id: str) -> dict[str, Any]:
         coll = self.project.collection(collection)

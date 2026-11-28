@@ -12,6 +12,7 @@ from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfi
 from cfg.core.authz import PermissionDenied, permission_role
 from cfg.core.config import ProjectConfig, load_config
 from cfg.core.diff import format_diff
+from cfg.core.hashing import hash_doc
 from cfg.core.engine import (
     BranchingDisabled, Engine, ListOp, RecordRef, SecretBlocked, TypeChangeBlocked, promoted_doc,
 )
@@ -341,15 +342,18 @@ def set_fields(
     ref = parse_record(record)
     if not assignments:
         raise ValueError("set needs at least one field=value")
+    # values are decoded while building; the rest of the doc is live as stored, never re-decoded
     doc, base_live_oid = engine.build_commit_doc_with_base(ref, assignments)
     if dry_run:
-        result = engine.commit_preview(ref, doc, allow_secret=allow_secret, allow_type_change=allow_type_change)
+        result = engine.commit_preview(
+            ref, doc, allow_secret=allow_secret, allow_type_change=allow_type_change, decode=False
+        )
         return result, EXIT_OK
     result = engine.commit(
         ref, doc, message=message, allow_secret=allow_secret, allow_type_change=allow_type_change,
-        base_live_oid=base_live_oid,
+        base_live_oid=base_live_oid, decode=False,
     )
-    code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
+    code = EXIT_DIRTY if result.get("state") in {"changed_outside_cfgit", "stale_base"} else EXIT_OK
     return result, code
 
 
@@ -721,6 +725,7 @@ def promote(
     batch before the first write)."""
     if from_env == engine.env:
         raise ValueError("promote needs different --from and --to envs")
+    engine._authorize("promote")  # so admin_actions = ["promote"] can restrict it
     src = source or read_engine(engine.config, from_env)
     if tag:
         if record:
@@ -731,7 +736,7 @@ def promote(
         raise ValueError("promote needs a record or --tag")
     result = _promote_one(engine, src, parse_record(record), ref=ref, message=message,
                           allow_secret=allow_secret, allow_type_change=allow_type_change, dry_run=dry_run)
-    code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
+    code = EXIT_DIRTY if result.get("state") in {"changed_outside_cfgit", "stale_base"} else EXIT_OK
     return result, code
 
 
@@ -762,7 +767,8 @@ def _promote_one(
         result = target.commit_preview(record, doc, allow_secret=allow_secret, allow_type_change=allow_type_change)
     else:
         result = target.commit(record, doc, message=message, allow_secret=allow_secret,
-                               allow_type_change=allow_type_change, extra_meta={"promoted_from": provenance})
+                               allow_type_change=allow_type_change, extra_meta={"promoted_from": provenance},
+                               base_live_oid=hash_doc(target_live, coll))
     try:
         from cfg_impact.overview import references
     except ImportError:
@@ -812,12 +818,15 @@ def _promote_tag(
     results: list[dict[str, Any]] = []
     for offset, (record, ref) in enumerate(items):
         try:
-            results.append(_promote_one(target, src, record, ref=ref, dry_run=False, **opts))
+            result = _promote_one(target, src, record, ref=ref, dry_run=False, **opts)
         except Exception as exc:
+            result = {"collection": record.collection, "record_id": record.record_id, "state": "failed",
+                      "error": str(exc), "error_type": exc.__class__.__name__}
+        if result.get("state") not in {"committed", "added", "noop", "deleted_in_source"}:
+            # drifted or raced since the preflight: stop, and say exactly what landed
             pending = [f"{r.collection}:{r.record_id}" for r, _ in items[offset + 1:]]
-            failed = [{"collection": record.collection, "record_id": record.record_id, "state": "failed",
-                       "error": str(exc), "error_type": exc.__class__.__name__}]
-            return {"state": "partial", "tag": tag, "results": results, "failed": failed, "pending": pending}, EXIT_STORAGE
+            return {"state": "partial", "tag": tag, "results": results, "failed": [result], "pending": pending}, EXIT_STORAGE
+        results.append(result)
     return {"state": "promoted", "tag": tag, "results": results}, EXIT_OK
 
 

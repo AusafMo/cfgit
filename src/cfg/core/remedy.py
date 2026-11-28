@@ -80,6 +80,11 @@ _STATE_REMEDIES: dict[str, Next] = {
         remedy="Check the collection and id are right and you are on the intended --env; import it if it should be tracked.",
         commands=("cfg status {record}", "cfg import {record} -m 'start tracking'"),
     ),
+    "stale_base": Next(
+        why="Another write landed on this record after your change was computed from it, so applying yours would have undone theirs. Nothing was written.",
+        remedy="Rerun the same command; it recomputes from the current version.",
+        commands=("cfg log {record} -n 3",),
+    ),
     "blocked_by_references": Next(
         why="Other records mention this id, so deleting it could leave them pointing at nothing. Nothing was deleted.",
         remedy="Update the records listed under impact.affected_records first, or rerun with --force if the references are stale.",

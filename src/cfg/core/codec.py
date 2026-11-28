@@ -13,13 +13,16 @@ Core stays driver-free: types that need a driver (ObjectId, Decimal128) are buil
 """
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Callable
+import uuid
 
-Hooks = dict[str, Callable[[str], Any]]
+Hooks = dict[str, Callable[[Any], Any]]
 
-_RICH_KINDS = {"datetime", "decimal", "objectid"}
+# types plain JSON cannot carry; hashing renders them via str(), so losing one is invisible
+_RICH_KINDS = {"datetime", "decimal", "objectid", "bytes", "uuid"}
 
 
 def decode_extended_json(value: Any, hooks: Hooks | None = None) -> Any:
@@ -45,6 +48,11 @@ def encode_extended_json(value: Any) -> Any:
         return {"$numberDecimal": str(value)}
     if kind == "objectid":
         return {"$oid": str(value)}
+    if kind == "bytes":
+        subtype = getattr(value, "subtype", 0)
+        return {"$binary": {"base64": base64.b64encode(bytes(value)).decode("ascii"), "subType": f"{subtype:02x}"}}
+    if kind == "uuid":
+        return {"$uuid": str(value)}
     return value
 
 
@@ -69,6 +77,10 @@ def value_kind(value: Any) -> str:
         return "datetime"
     if isinstance(value, Decimal):
         return "decimal"
+    if isinstance(value, (bytes, bytearray)):  # includes bson.Binary
+        return "bytes"
+    if isinstance(value, uuid.UUID):
+        return "uuid"
     if isinstance(value, dict):
         return "object"
     if isinstance(value, (list, tuple)):
@@ -99,7 +111,8 @@ def type_losses(before: Any, after: Any, path: str = "") -> list[dict[str, str]]
         return out
     before_kind = value_kind(before)
     after_kind = value_kind(after)
-    if before_kind in _RICH_KINDS and after_kind != before_kind:
+    # clearing to null is an explicit, visible change (the hash differs), not a lost type
+    if before_kind in _RICH_KINDS and after_kind not in {before_kind, "null"}:
         return [{"path": path or "$", "before_type": before_kind, "after_type": after_kind}]
     return []
 
@@ -123,6 +136,13 @@ def _decode_wrapper(value: dict[str, Any], hooks: Hooks) -> Any:
         return float(raw)
     if key in {"$numberDecimal", "$oid"} and isinstance(raw, str) and key in hooks:
         return hooks[key](raw)
+    if key == "$uuid" and isinstance(raw, str):
+        return hooks["$uuid"](raw) if "$uuid" in hooks else uuid.UUID(raw)
+    if key == "$binary" and isinstance(raw, dict) and isinstance(raw.get("base64"), str):
+        if "$binary" in hooks:
+            return hooks["$binary"](raw)
+        if int(str(raw.get("subType", "00")), 16) == 0:
+            return base64.b64decode(raw["base64"])
     return _NOT_WRAPPER
 
 
