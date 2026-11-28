@@ -906,14 +906,14 @@ def _format_doctor(report: dict[str, Any]) -> str:
     lines: list[str] = []
     n = report.get("scanned", 0)
     if report.get("ok"):
-        lines.append(f"doctor: {n} live record(s) scanned — no blockers. Safe to import.")
+        lines.append(f"doctor: {n} live record(s) scanned, no blockers. Safe to import.")
         return "\n".join(lines)
     sb = report.get("secret_blocks", [])
     lf = report.get("large_fields", [])
     ki = report.get("key_issues", [])
     vf = report.get("validation_failures", [])
     lines.append(
-        f"doctor: {n} live record(s) scanned — {len(sb)} secret block(s), "
+        f"doctor: {n} live record(s) scanned: {len(sb)} secret block(s), "
         f"{len(lf)} large field(s), {len(ki)} key issue(s), {len(vf)} invalid record(s)."
     )
     if vf:
@@ -942,7 +942,7 @@ def _format_doctor(report: dict[str, Any]) -> str:
             lines.append(f"  {g['collection']}: {g['path']}  [{tag}: {g['pattern']}]  "
                          f"x{g['count']} (e.g. {g['example']})")
         if has_value:
-            lines.append("  ! at least one match is a REAL secret VALUE — if that key must live in")
+            lines.append("  ! at least one match is a REAL secret VALUE: if that key must live in")
             lines.append("    the record, keep it OUT of secret_fields and import with --allow-secret.")
     if lf:
         lines.append("")

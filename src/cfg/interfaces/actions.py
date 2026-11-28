@@ -184,7 +184,7 @@ def _drift_nudges(tracked: int, drift: int) -> list[str]:
     so nudge the operator to baseline the collection once with `cfg adopt --all`."""
     if drift >= 5 and tracked and drift / tracked >= 0.25:
         return [
-            f"{drift}/{tracked} tracked records drifted — run `cfg adopt --all` to baseline the "
+            f"{drift}/{tracked} tracked records drifted: run `cfg adopt --all` to baseline the "
             "collection, then edits and restore work without a per-record adopt."
         ]
     return []
@@ -276,7 +276,7 @@ def _export_size_warning(report: dict[str, Any]) -> str | None:
     return (
         f"large export ({', '.join(reasons)}). cfgit is built for control-plane collections "
         "(hundreds–low thousands of hand-curated records). If this is a data-plane collection "
-        "(events, user content, jobs), it is the wrong fit — use a backup or warehouse instead."
+        "(events, user content, jobs), it is the wrong fit; use a backup or warehouse instead."
     )
 
 
