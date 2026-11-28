@@ -343,10 +343,16 @@ new HEAD.
 
 ```bash
 cfg log agent_configs:agent_planner
+cfg log agent_configs:agent_planner --since 30d -n 50   # each entry lists the fields that changed
 cfg show agent_configs:agent_planner HEAD
 cfg show agent_configs:agent_planner @2
 cfg show agent_configs:agent_planner tag:june7-good
 ```
+
+Each `log` entry carries `changes`, the field-level diff against the previous version. Tools
+that report on history should use the documented contract in
+[HISTORY_CONTRACT.md](HISTORY_CONTRACT.md) (`cfg.history` / `cfg.heads` in Python) instead of
+reading cfgit's history tables directly.
 
 ## Tags
 
