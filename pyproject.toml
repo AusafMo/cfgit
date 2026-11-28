@@ -18,6 +18,26 @@ keywords = [
   "rollback",
   "drift-detection",
   "database-versioning",
+  "config-management",
+  "feature-flags",
+  "llm",
+  "claude-code",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Database",
+  "Topic :: Software Development :: Version Control",
+  "Topic :: System :: Systems Administration",
 ]
 
 # Core has NO database driver and NO LLM SDK. That boundary is enforced in CI
