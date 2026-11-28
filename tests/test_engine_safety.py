@@ -511,6 +511,11 @@ def test_pr_merge_blocks_stale_main_head() -> None:
     assert result["runtime_mutated"] is False
     assert adapter.records[("demo", "alpha")]["value"] == 3
 
+    from cfg.interfaces import actions
+
+    envelope = actions.envelope(actions.run_named_action, "pr_merge", engine, {"id": pr["id"]})
+    assert envelope["status"] == "dirty" and envelope["state"] == "stale"  # a refusal, never "ok"
+
 
 def test_pr_merge_applies_multi_record_batch_atomically() -> None:
     coll = CollectionConfig(name="demo", id_field="id")

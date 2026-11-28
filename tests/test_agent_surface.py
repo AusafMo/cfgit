@@ -52,13 +52,22 @@ def test_single_record_restore_dry_run_previews_changes_and_writes_nothing() -> 
     assert engine.adapter.get_head("demo", "flag")["seq"] == 2
 
 
-def test_restore_dry_run_reports_drift_as_blocked() -> None:
+def test_restore_dry_run_on_drift_answers_like_the_real_restore() -> None:
     engine, adapter = _engine(records={("demo", "flag"): {"id": "flag", "v": 1}})
     _versions(engine, adapter)
     adapter.records[("demo", "flag")]["v"] = 99  # edited outside cfgit
-    result = _call(engine, "restore", {"record": "demo:flag", "ref": "@1", "dry_run": True, "message": "m"})
-    assert result["status"] == "dirty" and result["data"]["state"] == "blocked"
-    assert result["data"]["blocked"][0]["state"] == "changed_outside_cfgit"
+    preview = _call(engine, "restore", {"record": "demo:flag", "ref": "@1", "dry_run": True, "message": "m"})
+    real = _call(engine, "restore", {"record": "demo:flag", "ref": "@1", "message": "m"})
+    assert preview["state"] == real["state"] == "changed_outside_cfgit"
+    assert preview["status"] == real["status"] == "dirty"
+    assert "--discard-drift" in " ".join(preview["next"]["commands"])
+
+
+def test_restoring_the_version_a_clean_record_already_has_writes_nothing() -> None:
+    engine, adapter = _engine(records={("demo", "flag"): {"id": "flag", "v": 1}})
+    _versions(engine, adapter)
+    assert engine.restore(REF, "=HEAD", message="m")["state"] == "unchanged"
+    assert engine.adapter.get_head("demo", "flag")["seq"] == 2
 
 
 def test_restore_dry_run_refuses_a_tombstone_target_like_a_real_restore() -> None:

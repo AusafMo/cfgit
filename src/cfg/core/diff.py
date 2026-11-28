@@ -2,14 +2,17 @@
 """Small structured diff helper."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
-from cfg.core.codec import value_kind
+from cfg.core.codec import canonical_datetime, encode_extended_json, value_kind
 
 
 def diff_values(before: Any, after: Any, path: str = "") -> list[dict[str, Any]]:
     if before == after:
         return []
+    if value_kind(before) == value_kind(after) == "datetime" and canonical_datetime(before) == canonical_datetime(after):
+        return []  # naive (as Mongo returns them) vs aware UTC: the same instant, as hashing sees it
     if isinstance(before, dict) and isinstance(after, dict):
         changes: list[dict[str, Any]] = []
         keys = sorted(set(before) | set(after))
@@ -44,7 +47,8 @@ def format_diff(changes: list[dict[str, Any]]) -> str:
 
 
 def _short(value: Any, limit: int = 240) -> str:
-    text = repr(value)
+    # Extended JSON, not repr: `{"$date": "..."}` rather than `datetime.datetime(...)`
+    text = json.dumps(encode_extended_json(value), default=str, ensure_ascii=False)
     if len(text) > limit:
         return text[: limit - 3] + "..."
     return text

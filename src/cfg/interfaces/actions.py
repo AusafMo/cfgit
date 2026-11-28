@@ -71,7 +71,7 @@ def read_engine(project: ProjectConfig, env_name: str) -> Engine:
 
 def _adapter_for(project: ProjectConfig, env_name: str):
     if env_name not in project.envs:
-        raise ValueError(f"unknown env: {env_name}")
+        raise ValueError(f"unknown env: {env_name} (configured: {', '.join(sorted(project.envs)) or 'none'})")
     env = project.envs[env_name]
     if env.database == "mongo":
         from cfg.adapters.mongo import MongoAdapter
@@ -84,33 +84,35 @@ def _adapter_for(project: ProjectConfig, env_name: str):
     raise ValueError(f"unsupported database for v1 slice: {env.database}")
 
 
-def envelope(fn, *args, record: str | None = None, **kwargs) -> dict[str, Any]:
+def envelope(fn, *args, record: str | None = None, env_name: str | None = None, **kwargs) -> dict[str, Any]:
+    """`env_name`: the env the action ran against, so remedy commands name it (a promote's
+    drift is in the target env, and following a remedy in the wrong env just loops)."""
     try:
         data, code = fn(*args, **kwargs)
         status = "ok" if code == EXIT_OK else "dirty" if code == EXIT_DIRTY else "error"
         env = {"status": status, "code": code, "message": "", "data": to_json(data)}
-        _attach_next(env, record=record)
+        _attach_next(env, record=record, env_name=env_name)
         return env
     except AmbiguousConfig as exc:
-        return _error("bad_config", EXIT_INVARIANT, exc, record=record)
+        return _error("bad_config", EXIT_INVARIANT, exc, record=record, env_name=env_name)
     except (StaleHead, StaleLive) as exc:
-        return _error("changed_outside_cfgit", EXIT_DIRTY, exc, record=record)
+        return _error("changed_outside_cfgit", EXIT_DIRTY, exc, record=record, env_name=env_name)
     except PermissionDenied as exc:
-        return _error("forbidden", EXIT_FORBIDDEN, exc, record=record)
+        return _error("forbidden", EXIT_FORBIDDEN, exc, record=record, env_name=env_name)
     except IdentityError as exc:
-        return _error("identity_required", EXIT_FORBIDDEN, exc, record=record)
+        return _error("identity_required", EXIT_FORBIDDEN, exc, record=record, env_name=env_name)
     except AtomicityUnavailable as exc:
-        return _error("atomicity_unavailable", EXIT_STORAGE, exc, record=record)
+        return _error("atomicity_unavailable", EXIT_STORAGE, exc, record=record, env_name=env_name)
     except CommitOutcomeUnknown as exc:
-        env = _error("commit_unknown", EXIT_STORAGE, exc, record=record)
+        env = _error("commit_unknown", EXIT_STORAGE, exc, record=record, env_name=env_name)
         env["data"] = {"records": to_json(exc.records)}
         return env
     except NoSuchConfig as exc:
-        return _error("not_found", EXIT_NOT_FOUND, exc, record=record)
+        return _error("not_found", EXIT_NOT_FOUND, exc, record=record, env_name=env_name)
     except (BranchingDisabled, SecretBlocked, ValueError, FileNotFoundError, KeyError) as exc:
-        return _error("error", EXIT_ARG, exc, record=record)
+        return _error("error", EXIT_ARG, exc, record=record, env_name=env_name)
     except Exception as exc:
-        return _error("error", EXIT_STORAGE, exc, record=record)
+        return _error("error", EXIT_STORAGE, exc, record=record, env_name=env_name)
 
 
 def whoami(engine: Engine) -> tuple[dict[str, Any], int]:
@@ -465,7 +467,19 @@ def _assignments_from_payload(value: Any) -> list[tuple[str, Any]]:
     if value is None:
         raise ValueError("set needs assignments")
     if isinstance(value, str):
-        value = json.loads(value)
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            # CLI spelling: "retry.max=5 enabled=true orgs+=abc"
+            import shlex
+
+            tokens = shlex.split(value)
+            if not tokens or not all("=" in token for token in tokens):
+                raise ValueError(
+                    'assignments must be an object ({"retry.max": 5}), a list of {field, value, op}, '
+                    'or CLI-style "field=value" pairs'
+                ) from None
+            return parse_assignments(tokens)
     if isinstance(value, dict):
         # {"orgs+=": "abc"} / {"orgs-=": "abc"} are list edits, like the CLI tokens
         out: list[tuple[str, Any]] = []
@@ -591,16 +605,28 @@ def log(
     return engine.log(parse_record(record), limit=limit, since=since_dt), EXIT_OK
 
 
+_TIME_FORMS = "an ISO date (2026-11-28), an ISO date-time (2026-11-28T09:30:00Z), or a relative 7d / 12h / 30m"
+
+
+def _relative(value: str) -> datetime | None:
+    units = {"d": timedelta(days=1), "h": timedelta(hours=1), "m": timedelta(minutes=1)}
+    if value[:-1].isdigit() and value[-1:] in units:
+        return datetime.now(timezone.utc) - int(value[:-1]) * units[value[-1]]
+    return None
+
+
 def _parse_since(raw: str) -> datetime:
     """`--since` takes an ISO date/datetime (start of day for a bare date) or a relative
-    `<n>d` / `<n>h`."""
+    `<n>d` / `<n>h` / `<n>m`."""
     value = raw.strip()
-    if value[:-1].isdigit() and value[-1:] in {"d", "h"}:
-        amount = int(value[:-1])
-        return datetime.now(timezone.utc) - (timedelta(days=amount) if value.endswith("d") else timedelta(hours=amount))
-    if len(value) == 10:
-        return datetime.combine(datetime.fromisoformat(value).date(), time.min, tzinfo=timezone.utc)
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if (ago := _relative(value)) is not None:
+        return ago
+    try:
+        if len(value) == 10:
+            return datetime.combine(datetime.fromisoformat(value).date(), time.min, tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"since={raw!r} is not a time: use {_TIME_FORMS}") from None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
@@ -625,7 +651,10 @@ def adopt(
     all_records: bool,
     message: str,
     allow_secret: bool = False,
+    dry_run: bool = False,
 ) -> tuple[Any, int]:
+    if dry_run:
+        return _adopt_preview(engine, record, all_records=all_records), EXIT_OK
     if all_records:
         results = []
         for row in engine.status():
@@ -640,6 +669,23 @@ def adopt(
     if not record:
         raise ValueError("adopt needs all_records=true or a record")
     return engine.adopt(parse_record(record), message=message, allow_secret=allow_secret), EXIT_OK
+
+
+def _adopt_preview(engine: Engine, record: str | None, *, all_records: bool) -> list[dict[str, Any]]:
+    """What adopt would record: each drifted record's change from HEAD to live. Writes nothing."""
+    if not all_records and not record:
+        raise ValueError("adopt needs all_records=true or a record")
+    refs = [parse_record(record)] if record else None
+    rows = engine.status() if refs is None else engine.status(refs[0])
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        ref = RecordRef(row.collection, row.record_id)
+        if row.state != "changed_outside_cfgit":
+            out.append({"collection": row.collection, "record_id": row.record_id, "state": row.state})
+            continue
+        out.append({"collection": row.collection, "record_id": row.record_id, "state": "would_adopt",
+                    "changes": engine.diff(ref, "=HEAD", "=live")})
+    return out
 
 
 def restore(
@@ -725,7 +771,9 @@ def pr_close(engine: Engine, pr_id: str) -> tuple[dict[str, Any], int]:
 
 
 def pr_merge(engine: Engine, pr_id: str, *, message: str | None = None) -> tuple[dict[str, Any], int]:
-    return engine.pr_merge(pr_id, message=message), EXIT_OK
+    result = engine.pr_merge(pr_id, message=message)
+    # anything but a merge (stale, changed_outside_cfgit, ...) is a refusal: runtime unchanged
+    return result, EXIT_OK if result.get("state") == "merged" else EXIT_DIRTY
 
 
 def fsck(engine: Engine) -> tuple[dict[str, Any], int]:
@@ -925,10 +973,16 @@ def impact(
     provider: str | None = None,
     model: str | None = None,
     against: list[str] | None = None,
+    proposed: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], int]:
+    """With `proposed` (a document not written yet) the report compares live to it, so the
+    impact of a change can be read before making it; `a` then defaults to =live."""
     from cfg.impact.overview import format_impact, overview
 
-    data = overview(engine, record, a=a, b=b, use_llm=use_llm, provider=provider, model=model, against=against)
+    if proposed is not None and a == "=HEAD":
+        a = "=live"
+    data = overview(engine, record, a=a, b=b, use_llm=use_llm, provider=provider, model=model, against=against,
+                    proposed=proposed)
     data["text"] = format_impact(data)
     return data, EXIT_OK
 
@@ -1067,6 +1121,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             all_records=bool(payload.get("all_records") or payload.get("all")),
             message=str(payload.get("message") or "adopt drift"),
             allow_secret=bool(payload.get("allow_secret")),
+            dry_run=bool(payload.get("dry_run")),
         )
     if name == "restore":
         return restore(
@@ -1123,6 +1178,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             provider=_blank_to_none(payload.get("provider")),
             model=_blank_to_none(payload.get("model")),
             against=_as_record_list(payload.get("against")),
+            proposed=_doc(payload["doc"]) if payload.get("doc") is not None else None,
         )
     raise ValueError(f"unknown action: {name}")
 
@@ -1155,12 +1211,19 @@ def parse_record(raw: str | None) -> RecordRef:
 
 
 def parse_when(raw: str) -> datetime:
+    """A point in time for `restore --as-of`: an ISO date (its end of day), an ISO date-time,
+    or a relative `7d` / `12h` / `30m` ago."""
     value = raw.strip()
+    if (ago := _relative(value)) is not None:
+        return ago
     date_only = len(value) == 10 and value[4] == "-" and value[7] == "-"
-    if date_only:
-        dt = datetime.combine(datetime.fromisoformat(value).date(), time.max)
-    else:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    try:
+        if date_only:
+            dt = datetime.combine(datetime.fromisoformat(value).date(), time.max)
+        else:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"as_of={raw!r} is not a time: use {_TIME_FORMS}") from None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
@@ -1190,7 +1253,8 @@ def to_json(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [to_json(v) for v in value]
     if isinstance(value, datetime):
-        return value.isoformat()
+        # stores hand back naive UTC (Mongo) and aware datetimes; always print the offset
+        return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
     try:
         json.dumps(value)
         return value
@@ -1208,7 +1272,7 @@ def plain_init(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def restore_exit_code(result: dict[str, Any]) -> int:
-    if result.get("state") == "blocked":
+    if result.get("state") in {"blocked", "changed_outside_cfgit"}:
         return EXIT_DIRTY
     if result.get("state") == "partial":
         return EXIT_STORAGE
@@ -1260,7 +1324,10 @@ def _doc(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
         return value
     if isinstance(value, str):
-        data = json.loads(value)
+        try:
+            data = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"doc_json is not valid JSON ({exc})") from None
         if isinstance(data, dict):
             return data
     raise ValueError("doc must be a JSON object")
@@ -1295,21 +1362,25 @@ _ERROR_STATES = {
 }
 
 
-def _error(status: str, code: int, exc: Exception, *, record: str | None = None) -> dict[str, Any]:
-    env = {"status": status, "code": code, "message": str(exc), "data": None}
+def _error(status: str, code: int, exc: Exception, *, record: str | None = None,
+           env_name: str | None = None) -> dict[str, Any]:
+    # KeyError's str() is its repr ("'unknown collection: x'"); show the plain message
+    text = str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
+    env = {"status": status, "code": code, "message": text, "data": None}
     nxt = remedy.next_for(
         status=status,
         code=code,
         error_class=exc.__class__.__name__,
         record=record,
-        message=str(exc),
+        message=text,
+        env=env_name,
     )
     env["state"] = _ERROR_STATES.get(exc.__class__.__name__)
     env["next"] = nxt.to_json() if nxt else None
     return env
 
 
-def _attach_next(env: dict[str, Any], *, record: str | None) -> None:
+def _attach_next(env: dict[str, Any], *, record: str | None, env_name: str | None = None) -> None:
     """Additively attach a top-level `state` echo and a `next` remedy to a success/dirty
     envelope. Both may be None. The record for `{record}` substitution is taken from the
     result payload when present, else the caller's hint."""
@@ -1327,7 +1398,9 @@ def _attach_next(env: dict[str, Any], *, record: str | None) -> None:
                 payload_record = _record_from(item) or record
                 break
     env["state"] = state
-    nxt = remedy.next_for(status=env.get("status"), code=env.get("code"), state=state, record=payload_record)
+    source = data.get("from") if isinstance(data, dict) and isinstance(data.get("from"), dict) else {}
+    nxt = remedy.next_for(status=env.get("status"), code=env.get("code"), state=state, record=payload_record,
+                          env=env_name, from_env=source.get("env"))
     env["next"] = nxt.to_json() if nxt else None
 
 
