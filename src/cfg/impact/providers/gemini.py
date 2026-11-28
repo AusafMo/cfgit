@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from cfg.impact.providers.base import BaseImpactProvider, post_json
+from cfg.impact.providers.base import BaseImpactProvider, ProviderAuthError, ProviderError, post_json
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -40,8 +40,14 @@ class GeminiProvider(BaseImpactProvider):
             payload["generationConfig"] = gen_config
 
         url = f"{GEMINI_API_BASE}/models/{self.model}:generateContent"
-        data = post_json(url, payload, {"x-goog-api-key": self.api_key},
-                         provider="gemini", model=self.model, auth_statuses=(401, 403), label="Google")
+        try:
+            data = post_json(url, payload, {"x-goog-api-key": self.api_key},
+                             provider="gemini", model=self.model, auth_statuses=(401, 403), label="Google")
+        except ProviderError as exc:
+            # Google answers a bad key with 400 INVALID_ARGUMENT / API_KEY_INVALID, not 401
+            if "API_KEY_INVALID" in str(exc) or "API key not valid" in str(exc):
+                raise ProviderAuthError("invalid Google API key", provider="gemini") from exc
+            raise
         candidate = (data.get("candidates") or [{}])[0]
         parts = ((candidate.get("content") or {}).get("parts")) or []
         content = "".join(part.get("text", "") for part in parts)
