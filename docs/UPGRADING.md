@@ -48,6 +48,43 @@ old names and emits a `DeprecationWarning`. It gets no versions after 0.6.x.
 - The `cfgit[impact]` extra still exists (and installs nothing), so pinned install lines keep
   resolving.
 
+### MCP and agent-facing changes
+
+These come from driving the MCP server with a fresh agent and fixing every place it was
+misled. Scripts calling the MCP tools may need updating:
+
+- **Unknown arguments are rejected.** FastMCP used to drop them silently, so `dry_run` passed
+  to a tool without one (e.g. `cfg_pr_merge`) performed the real write. Tools now advertise
+  `additionalProperties: false` and refuse extras.
+- **`message` is required** on `cfg_commit`, `cfg_bulk_commit`, `cfg_set`, `cfg_add`,
+  `cfg_rm` and `cfg_promote`.
+- **`cfg_commit` requires `expected_live_oid`** (pass `null` to overwrite deliberately) and
+  refuses a `doc_json` that would delete fields live has (`fields_removed`) unless
+  `allow_remove_fields=true`; `cfg_bulk_commit` refuses such a batch the same way. The CLI
+  is unchanged: a file is a full document by design. `doc_json` accepts an object.
+- **`show` returns Extended JSON** (`cfg show`, `cfg_show`, the UI): `{"$date": ...}`,
+  `{"$numberDecimal": ...}`, `{"$oid": ...}` instead of plain strings, so show → edit → commit
+  round-trips without a type change. Scripts parsing `show` output see the wrappers.
+  `cfg_show`'s default ref is spelled `=HEAD`.
+- **Refusals carry a `state`** even when raised as errors: `type_change_blocked`,
+  `validation_failed`, `secret_blocked`, `not_found`, `forbidden`, `commit_unknown`, ...
+- **`cfg rm --dry-run`** on a referenced record returns state `blocked_by_references` (it said
+  `would_delete` with a flag). The `impact` block lists records under `affected_records` and
+  code hits under `code_references` (they were mixed in one list).
+- **`cfg tag` refuses an existing tag name** unless `--force` / `force=true`.
+- **`cfg promote` from `=live` refuses a drifted source** (`source_drifted`).
+- **`+=` / `-=` with a list value** apply to each element (`orgs+=["a","b"]` adds a and b); it
+  used to append the list as one nested element.
+- **Commits fill in the id field and `live_when` values**, like `add`. A doc that left out its
+  id used to be recorded without it and immediately read as drift. A doc whose id or
+  `live_when` value contradicts the record is refused.
+
+New: `restore --discard-drift` / `discard_drift`, single-record `restore --dry-run`,
+`import --dry-run` for a record or `--all`, `impact` in commit/set dry runs, server
+instructions sent to MCP clients on connect, and a `commit_unknown` outcome: when the database
+loses a commit acknowledgement, cfgit reads its own history row back and reports `committed`
+or the original error, or `commit_unknown` (check `cfg log`) when it cannot tell.
+
 ## 0.4.x → 0.5.0
 
 No data migration is needed. 0.5.0 reads the history, heads and config files 0.4.x wrote, and

@@ -339,8 +339,29 @@ cfg ui
 Run the MCP server:
 
 ```bash
-cfg-mcp
+cfg-mcp                              # installed with the [mcp] extra
+uvx --from 'cfgit[mcp]' cfg-mcp      # or without installing
 ```
+
+Add it to an agent:
+
+```bash
+# Claude Code: MCP server + the cfgit skill, as a plugin
+/plugin install cfgit --marketplace AusafMo/cfgit
+# (older Claude Code: /plugin marketplace add AusafMo/cfgit, then /plugin install cfgit@cfgit)
+
+# Claude Code, server only
+claude mcp add --transport stdio cfgit -- uvx --from 'cfgit[mcp]' cfg-mcp
+
+# Codex CLI
+codex mcp add cfgit -- uvx --from 'cfgit[mcp]' cfg-mcp
+```
+
+Cursor, VS Code and other clients take the same stdio command:
+`{"command": "uvx", "args": ["--from", "cfgit[mcp]", "cfg-mcp"]}`. The server finds
+`.cfg.toml` from `CFG_CONFIG` or by walking up from its working directory; when the client
+starts it elsewhere (GUI apps often do), set `CFG_CONFIG` to an absolute path in the
+server's `env`. See [docs/AGENTS.md](docs/AGENTS.md) for what agents should know.
 
 `cfg-mcp` requires the `mcp` extra. If you installed cfgit without it (a plain
 `pip install cfgit` / `pipx install cfgit`), `cfg-mcp` exits with

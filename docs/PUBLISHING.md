@@ -56,6 +56,9 @@ python -m venv /tmp/cfgit-publish-smoke
 
 ## Publish
 
+Bump `version` in `pyproject.toml`, `plugins/cfg_impact/pyproject.toml` and
+`.claude-plugin/plugin.json` (Claude Code caches plugins by that version) in the release PR.
+
 After Trusted Publishing is configured on PyPI, publish by creating a GitHub
 release from a tag:
 

@@ -87,7 +87,10 @@ cfg --json diff agent_configs:agent_planner =HEAD =live
 
 ## Commit
 
-cfgit commits full JSON documents. Write the intended document to a file, then:
+cfgit commits full JSON documents: a commit replaces the whole record, so fields left out
+of the document are deleted (over MCP that is refused unless `allow_remove_fields=true`).
+The id field and `live_when` values are filled in for you. For a partial edit use
+`cfg set`. Write the intended document to a file, then:
 
 ```bash
 cfg commit agent_configs:agent_planner --from planner.json -m "adjust planner model"
@@ -285,7 +288,9 @@ cfg promote feature_flags:new_router --from dev --to prod --ref @7 -m "ship v7" 
 cfg promote --tag release-x --from dev --to prod -m "release x"             # every tagged record
 ```
 
-- The source version is the live doc by default, or `--ref @<seq>` / `tag:<name>` / an oid.
+- The source version is the live doc by default, or `--ref @<seq>` / `=HEAD` / `tag:<name>` / an oid.
+  A tracked source whose live doc was changed outside cfgit is refused (`source_drifted`), so an
+  unreviewed edit never ships: adopt it in the source env first, or promote a recorded `@<seq>`.
 - It is written through the **target's** normal `commit` path (or `add` when the record does
   not exist there yet): the target env's identity, permissions, validator, type guard and drift
   guard all apply, and the history entry is authored by you in the target env.
@@ -387,15 +392,33 @@ cfg adopt --all -m "adopt live drift after release testing"
 Adopt does not change the live record. It records the current live record as the
 new HEAD.
 
+To throw the out-of-band change away instead, restore the recorded version over it:
+
+```bash
+cfg restore agent_configs:agent_planner =HEAD --discard-drift --dry-run -m "preview"
+cfg restore agent_configs:agent_planner =HEAD --discard-drift -m "discard console edit"
+```
+
+Without `--discard-drift` a restore refuses on a drifted record. With it, the live doc
+that gets overwritten is kept in the new history entry's `meta.discarded_drift` (secret
+fields stripped), so the discarded change stays on record. A write that lands after
+cfgit read the drifted doc still refuses.
+
 ## Log and show
 
 ```bash
 cfg log agent_configs:agent_planner
 cfg log agent_configs:agent_planner --since 30d -n 50   # each entry lists the fields that changed
-cfg show agent_configs:agent_planner HEAD
+cfg show agent_configs:agent_planner =HEAD
+cfg show agent_configs:agent_planner =live      # what the database holds now
 cfg show agent_configs:agent_planner @2
 cfg show agent_configs:agent_planner tag:june7-good
 ```
+
+`show` prints the document as Extended JSON (`{"$date": ...}`, `{"$numberDecimal": ...},
+`{"$oid": ...}`), the same form `export` writes and `commit`/`set`/`add` accept, so a
+shown document can be edited and committed back without changing a stored type. Its `oid`
+for `=live` is what `cfg_commit`'s `expected_live_oid` wants.
 
 Each `log` entry carries `changes`, the field-level diff against the previous version. Tools
 that report on history should use the documented contract in
@@ -410,6 +433,10 @@ Tag the current HEAD of every configured record:
 cfg tag before-router-change
 ```
 
+A tag name that already exists is refused: reusing it would silently move the rollback
+point. Pass `--force` to add the current versions to an existing tag (restore then uses
+each record's newest tagged version).
+
 Restore by tag later:
 
 ```bash
@@ -419,9 +446,10 @@ cfg restore --tag before-router-change -m "restore known-good router state"
 
 ## Restore
 
-Single-record restore:
+Single-record restore (preview first; it lists the field changes):
 
 ```bash
+cfg restore agent_configs:agent_planner @2 --dry-run -m "preview"
 cfg restore agent_configs:agent_planner @2 -m "restore planner behavior"
 ```
 
@@ -433,7 +461,9 @@ cfg restore --as-of 2026-06-07 -m "restore June 7 state"
 ```
 
 System restore is non-destructive. It writes new history entries on top rather
-than deleting history.
+than deleting history, and it never deletes records: one created after the tag or
+timestamp is reported (`not_in_tag` / `did_not_exist`) and stays live. Remove it with
+`cfg rm` if it should go.
 
 ## Impact
 
