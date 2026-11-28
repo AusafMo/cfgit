@@ -47,6 +47,13 @@ def deterministic_overview(
     categories = _categories(paths)
     risk_level = _risk_level(paths, changes, affected)
     summary = _deterministic_summary(record, changes, categories, affected, declared_links, risk_level)
+    code = code_references(engine, record)
+    if code["checked"]:
+        n = len(code["matches"])
+        summary += (
+            f" Code reads it in {n}{'+' if code['truncated'] else ''} place(s)."
+            if n else " No code reference found by the configured code_refs scan."
+        )
 
     return {
         "record": record,
@@ -59,6 +66,7 @@ def deterministic_overview(
         "change_count": len(changes),
         "declared_links_changed": declared_links,
         "affected_records": affected,
+        "code_references": code,
         "rollback_note": "Use restore on this record or restore system by tag/as-of if this change already shipped.",
         "unknowns": _unknowns(left, right, affected),
         "changes": changes,
@@ -245,6 +253,18 @@ def _system_map(
             if not (r.collection == exclude.collection and r.record_id == exclude.record_id)
         ][:200]
     return result
+
+
+def code_references(engine: Engine, record: str) -> dict[str, Any]:
+    """Where application code uses this record's id, per the collection's `code_refs`
+    setting ({"checked": False} when none is configured)."""
+    ref = parse_record(record)
+    cfg = engine.config.collection(ref.collection).code_refs
+    if not cfg:
+        return {"checked": False, "matches": []}
+    from cfg_impact.code_refs import scan
+
+    return scan(cfg, ref.record_id, base_dir=engine.config.path.parent)
 
 
 def references(engine: Engine, record: str) -> list[dict[str, Any]]:

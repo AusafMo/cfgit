@@ -112,7 +112,7 @@ If the cfgit MCP server is available, prefer its tools over shelling out:
 - `cfg_status`
 - `cfg_doctor`
 - `cfg_diff`
-- `cfg_impact`
+- `cfg_impact` (includes `code_references` file:line hits when the collection sets `code_refs`)
 - `cfg_commit`
 - `cfg_bulk_commit`
 - `cfg_set` for a few scalar field edits (routes through the drift-guarded commit path)

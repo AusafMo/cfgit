@@ -93,8 +93,12 @@ class Engine:
         env: str,
         author: str | None = None,
         identity: Identity | None = None,
+        notifier: Callable[[dict[str, Any]], None] | None = None,
     ):
         self.config = config
+        # called after a successful runtime write with a change event (see _notify); never
+        # allowed to fail or undo the write
+        self.notifier = notifier
         self.adapter = adapter
         self.env = env
         env_cfg = config.envs[env]
@@ -415,6 +419,7 @@ class Engine:
 
         items: list[ApplyItem] = []
         expected_results: list[dict[str, Any]] = []
+        merge_events: list[dict[str, Any]] = []
         for ref, commit in sorted(latest.items(), key=lambda item: (item[0].collection, item[0].record_id)):
             coll = self.config.collection(ref.collection)
             live = self.adapter.get_record(ref.collection, ref.record_id)
@@ -462,6 +467,7 @@ class Engine:
                 },
             )
             next_seq = int(head.get("seq", 0)) + 1 if head else 1
+            merge_events.append(self._change_event(ref, live, commit["doc"], coll, next_seq, entry["oid"]))
             items.append(
                 ApplyItem(
                     collection=ref.collection,
@@ -494,6 +500,7 @@ class Engine:
         if len(expected_results) == 1:
             merged_pr["merge_result"] = expected_results[0]
         results = self.adapter.apply_many(items=items, put_refs=[merged_pr])
+        self._notify("merge", message or pr["message"], merge_events)
         result_docs = [
             {"collection": r.collection, "record_id": r.record_id, "seq": r.seq, "oid": r.oid}
             for r in results
@@ -795,6 +802,7 @@ class Engine:
             expected_live_oid=expected_live,
             make_head=True,
         )
+        self._notify("commit", message, [self._change_event(ref, live, doc, coll, result.seq, result.oid)])
         return {"state": "committed", "oid": result.oid, "seq": result.seq}
 
     def commit_preview(
@@ -916,6 +924,19 @@ class Engine:
             return {"state": "blocked", "results": [], "failed": blocked}
 
         results: list[dict[str, Any]] = []
+        events: list[dict[str, Any]] = []
+        try:
+            return self._apply_commit_plans(plans, results, events)
+        finally:
+            # whatever landed (even on a partial/cancelled batch) is announced once
+            self._notify("commit", message, events)
+
+    def _apply_commit_plans(
+        self,
+        plans: list[dict[str, Any]],
+        results: list[dict[str, Any]],
+        events: list[dict[str, Any]],
+    ) -> dict[str, Any]:
         for offset, plan in enumerate(plans):
             if plan["state"] == "noop":
                 results.append(_plan_result(plan))
@@ -968,6 +989,8 @@ class Engine:
                     "oid": result.oid,
                 }
             )
+            coll = self.config.collection(plan["ref"].collection)
+            events.append(self._change_event(plan["ref"], plan["live"], plan["doc"], coll, result.seq, result.oid))
 
         state = "noop" if all(item["state"] == "noop" for item in results) else "committed"
         return {"state": state, "results": results}
@@ -1010,6 +1033,7 @@ class Engine:
         return {
             "ref": ref,
             "doc": doc,
+            "live": live,
             "entry": entry,
             "expected_head": expected_head,
             "expected_live": expected_live,
@@ -1145,6 +1169,7 @@ class Engine:
             make_head=True,
             seed_missing=True,
         )
+        self._notify("add", message, [self._change_event(ref, None, doc, coll, result.seq, result.oid)])
         return {"state": "added", "oid": result.oid, "seq": result.seq}
 
     def rm(self, ref: RecordRef, *, message: str, dry_run: bool = False) -> dict[str, Any]:
@@ -1185,6 +1210,7 @@ class Engine:
                 )
             ]
         )
+        self._notify("delete", message, [self._change_event(ref, live, None, coll, result.seq, result.oid)])
         return {"state": "deleted", "oid": result.oid, "seq": result.seq, "last_oid": expected_live}
 
     def _new_record_doc(self, ref: RecordRef, doc: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
@@ -1285,7 +1311,9 @@ class Engine:
         message: str,
         restored_from: str,
         seed_missing: bool = False,
+        events: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
+        """`events`: collect the change event instead of notifying (a system restore sends one)."""
         coll = self.config.collection(ref.collection)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         head = self.adapter.get_head(ref.collection, ref.record_id)
@@ -1318,6 +1346,11 @@ class Engine:
             make_head=True,
             seed_missing=seed_missing,
         )
+        event = self._change_event(ref, live, doc, coll, result.seq, result.oid)
+        if events is None:
+            self._notify("restore", message, [event])
+        else:
+            events.append(event)
         return {
             "state": "restored_deleted" if seed_missing else "restored",
             "oid": result.oid,
@@ -1412,6 +1445,22 @@ class Engine:
             return {"state": "dry_run", "source": source, "results": results + preview}
 
         failed: list[dict[str, Any]] = []
+        events: list[dict[str, Any]] = []
+        try:
+            return self._apply_restore_plan(plan, results, failed, events, message=message, source=source)
+        finally:
+            self._notify("restore", message, events)
+
+    def _apply_restore_plan(
+        self,
+        plan: list[tuple[RecordRef, dict[str, Any], str, bool]],
+        results: list[dict[str, Any]],
+        failed: list[dict[str, Any]],
+        events: list[dict[str, Any]],
+        *,
+        message: str,
+        source: str,
+    ) -> dict[str, Any]:
         for ref, target, restored_from, seed_missing in plan:
             try:
                 result = self._restore_one(
@@ -1420,6 +1469,7 @@ class Engine:
                     message=message,
                     restored_from=restored_from,
                     seed_missing=seed_missing,
+                    events=events,
                 )
                 results.append({"collection": ref.collection, "record_id": ref.record_id, **result})
             except Exception as exc:
@@ -1741,6 +1791,54 @@ class Engine:
             "allow_type_change_reason": _require_message(message),
             "type_changes": losses,
         }
+
+    def _change_event(
+        self,
+        ref: RecordRef,
+        before: dict[str, Any] | None,
+        after: dict[str, Any] | None,
+        coll: CollectionConfig,
+        seq: int,
+        oid: str,
+    ) -> dict[str, Any]:
+        changes = diff_values(
+            strip_for_hash(before, coll) if before else {},
+            strip_for_hash(after, coll) if after else {},
+        )
+        return {
+            "record": f"{ref.collection}:{ref.record_id}",
+            "collection": ref.collection,
+            "record_id": ref.record_id,
+            "seq": seq,
+            "oid": oid,
+            "changed_paths": [c["path"] for c in changes],
+            "changes": changes,
+        }
+
+    def _notify(self, op: str, message: str, events: list[dict[str, Any]]) -> None:
+        """Hand one change event per write operation to the notifier (fail-open: a failing
+        notifier never affects the write, which has already committed)."""
+        notify = self.config.envs[self.env].notify
+        if self.notifier is None or notify is None or not events:
+            return
+        records = [e for e in events if not notify.collections or e["collection"] in notify.collections]
+        if not records:
+            return
+        if not notify.include_values:
+            records = [{k: v for k, v in e.items() if k != "changes"} for e in records]
+        event = {
+            "env": self.env,
+            "op": op,
+            "author": self.author,
+            "message": message,
+            "at": self.adapter.now(),
+            "count": len(records),
+            "records": records,
+        }
+        try:
+            self.notifier(event)
+        except Exception:  # noqa: BLE001 - notifications are best effort by contract
+            pass
 
     def validator(self, coll: CollectionConfig) -> Validator | None:
         if coll.name not in self._validators:
