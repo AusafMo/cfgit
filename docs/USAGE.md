@@ -169,6 +169,10 @@ document leaves as a file and comes back:
   wrappers at any depth (`$date` also accepts epoch millis and `{"$numberLong": ...}`). Plain ISO
   strings are never guessed into dates.
 - Binary and UUID values travel as `{"$binary": {"base64": ..., "subType": ...}}` / `{"$uuid": ...}`.
+  On Postgres (jsonb cannot hold them) these two wrappers are stored as-is.
+- Because wrappers are decoded, a document that *stores* a literal `{"$date": ...}` object as
+  data (e.g. jsonb migrated with mongoexport) has it turned into a date on full-document writes
+  (`commit --from`, `edit`, `import --from`). `cfg set` leaves the rest of the doc untouched.
 - A write that would replace a live datetime/decimal/ObjectId/binary/UUID with another type (for
   example an ISO string produced by `json.dumps(..., default=str)`) is refused with
   `TypeChangeBlocked`, listing every path. Hashes render both forms identically, so without the
@@ -233,6 +237,10 @@ cfg set feature_flags:new_router tags+=a tags+=b -m "two tags"         # several
   (`owners-={"$oid": "..."}`).
 - MCP / actions: `{"orgs+=": "abc123"}` or `[{"field": "orgs", "op": "append", "value": "abc123"}]`
   (`op` is `set`, `append` or `remove`).
+- For a full-document read-modify-write over MCP, pass the oid you read (`cfg_show` with ref
+  `=live`) as `expected_live_oid` to `cfg_commit`; it refuses with `stale_base` if live moved.
+- If `cfg edit` is refused because the record changed while your editor was open, your edited
+  document is saved to a temp file (`your_edit_saved_to`) so you can re-apply it.
 
 ## Create and delete records
 

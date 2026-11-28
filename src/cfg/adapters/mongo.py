@@ -528,6 +528,9 @@ class MongoAdapter:
     def now(self) -> datetime:
         return datetime.now(timezone.utc)
 
+    # the per-store document id `cfg promote` never copies between envs
+    storage_id_field = "_id"
+
     def prepare_insert(self, collection: str, doc: dict[str, Any]) -> dict[str, Any]:
         """Give a new doc its `_id` up front when `_id` is hashed (not in ignore_fields), so the
         version cfgit records matches what Mongo stores."""

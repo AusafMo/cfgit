@@ -311,7 +311,7 @@ class PostgresAdapter:
                     stored.get("status"),
                     stored.get("created_at") or self.now(),
                     stored.get("updated_at") or stored.get("created_at") or self.now(),
-                    Jsonb(_jsonable_ref(stored)),
+                    Jsonb(_ref_payload(stored)),
                 ],
             )
 
@@ -857,6 +857,15 @@ def _ident(value: str) -> str:
     if not _IDENT_RE.match(value):
         raise ValueError(f"unsafe SQL identifier: {value}")
     return f'"{value}"'
+
+
+def _ref_payload(stored: dict[str, Any]) -> dict[str, Any]:
+    # a branch commit's `doc` is record content: same canonical form as live, so a branch ->
+    # merge writes exactly what a direct commit would
+    payload = _jsonable_ref({k: v for k, v in stored.items() if k != "doc"})
+    if "doc" in stored:
+        payload["doc"] = _jsonable(stored["doc"])
+    return payload
 
 
 def _jsonable_ref(value: Any) -> Any:

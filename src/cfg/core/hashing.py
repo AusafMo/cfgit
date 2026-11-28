@@ -32,6 +32,11 @@ def hash_doc(doc: dict[str, Any], coll: CollectionConfig) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def canonical_json(value: Any) -> str:
+    """The canonical form hashing uses, for comparing two values the way a version would."""
+    return json.dumps(_normalize(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
 def strip_for_hash(doc: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
     out = deepcopy(doc)
     for key in list(out.keys()):

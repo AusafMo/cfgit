@@ -305,7 +305,10 @@ def commit(
     allow_type_change: bool = False,
     branch: str | None = None,
     dry_run: bool = False,
+    expected_live_oid: str | None = None,
 ) -> tuple[dict[str, Any], int]:
+    """`expected_live_oid`: the live oid the caller read before building `doc` (e.g. from
+    cfg show =live); the commit refuses with stale_base if live moved since."""
     on_branch = bool(branch and branch != engine.config.branches.default_branch)
     if dry_run:
         if on_branch:
@@ -322,8 +325,9 @@ def commit(
         result = engine.commit(
             parse_record(record), doc, message=message,
             allow_secret=allow_secret, allow_type_change=allow_type_change,
+            base_live_oid=expected_live_oid,
         )
-    code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
+    code = EXIT_DIRTY if result.get("state") in {"changed_outside_cfgit", "stale_base"} else EXIT_OK
     return result, code
 
 
@@ -757,7 +761,8 @@ def _promote_one(
                 "from": {"env": src.env, "seq": source.get("seq")}}
     coll = target.config.collection(record.collection)
     target_live = target.adapter.get_record(record.collection, record.record_id)
-    doc = promoted_doc(source["doc"], target_live, coll)
+    doc = promoted_doc(source["doc"], target_live, coll,
+                       storage_id_field=getattr(target.adapter, "storage_id_field", None))
     provenance = {"env": src.env, "ref": ref, "seq": source.get("seq"), "oid": source.get("oid")}
     label = f"{record.collection}:{record.record_id}"
     if target_live is None:
@@ -909,6 +914,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             engine,
             _required(payload, "record"),
             _doc(payload.get("doc")),
+            expected_live_oid=_blank_to_none(payload.get("expected_live_oid")),
             message=str(payload.get("message") or "commit"),
             allow_secret=bool(payload.get("allow_secret")),
             allow_type_change=bool(payload.get("allow_type_change")),
