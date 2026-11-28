@@ -56,7 +56,7 @@ s = cfg.heads("feature_flags", config_file="...", env="prod")  # collection opti
   The first version, and the first version after a delete, diff against an empty doc (all
   `add`); a `delete` entry shows every field as `remove`.
 - `secret_fields` never appear: they are stripped before history is written.
-- Datetimes are ISO-8601 strings.
+- Datetimes are ISO-8601 strings with an explicit UTC offset (`+00:00`) on every backend.
 
 `cfg.heads(...)`:
 

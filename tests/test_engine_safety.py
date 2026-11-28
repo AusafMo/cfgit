@@ -744,7 +744,22 @@ class FakeAdapter:
             elif key not in self.records:
                 raise NoSuchConfig(f"{collection}:{record_id}")
             else:
-                self.records[key] = deepcopy(new_doc)
+                # like the real adapters: secret_fields missing from the new doc keep their live value
+                current = self.records[key]
+                updated = deepcopy(new_doc)
+                for path in self.project.collection(collection).secret_fields:
+                    parts = path.split(".")
+                    src: Any = current
+                    for part in parts:
+                        src = src.get(part) if isinstance(src, dict) else None
+                    if src is None:
+                        continue
+                    dst: Any = updated
+                    for part in parts[:-1]:
+                        dst = dst.setdefault(part, {}) if isinstance(dst, dict) else None
+                    if isinstance(dst, dict) and parts[-1] not in dst:
+                        dst[parts[-1]] = deepcopy(src)
+                self.records[key] = updated
         if make_head:
             self.heads[key] = stored
         return ApplyResult(collection=collection, record_id=record_id, seq=seq, oid=stored["oid"], head_oid=stored["oid"])

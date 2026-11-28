@@ -166,7 +166,7 @@ def _with_retry(fn, attempts: int = 40):
             raise
         if isinstance(result, tuple):
             result = result[0]
-        if result.get("state") == "changed_outside_cfgit":
+        if result.get("state") in {"changed_outside_cfgit", "stale_base"}:
             continue  # another writer landed between our read and write; rebuild and retry
         return result
     raise AssertionError("did not converge")

@@ -16,6 +16,7 @@ from cfg.core.authz import PermissionDenied, permission_role
 from cfg.core.codec import encode_extended_json
 from cfg.core.config import ProjectConfig, load_config
 from cfg.core.diff import format_diff
+from cfg.core.hashing import hash_doc
 from cfg.core.engine import BranchingDisabled, Engine, RecordRef, SecretBlocked
 from cfg.core.identity import IdentityError, hash_token, resolve_identity
 from cfg.core import remedy
@@ -566,12 +567,15 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
         live = engine.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
+        base_live_oid = hash_doc(live, engine.config.collection(ref.collection))
         edited = _edit_in_editor(live)
+        # refuse (stale_base) if someone else wrote while the editor was open
         result = engine.commit(
             ref, edited, message=args.message,
             allow_secret=args.allow_secret, allow_type_change=args.allow_type_change,
+            base_live_oid=base_live_oid,
         )
-        code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
+        code = EXIT_DIRTY if result.get("state") in {"changed_outside_cfgit", "stale_base"} else EXIT_OK
         return result, code
 
     if args.cmd == "add":
