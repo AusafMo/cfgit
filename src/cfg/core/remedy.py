@@ -132,8 +132,8 @@ _WRITE_VERBS = {"adopt", "restore", "import", "rm", "add", "set", "tag"}
 
 _STATE_REMEDIES: dict[str, Next] = {
     "changed_outside_cfgit": Next(
-        why="The live record differs from what cfgit last recorded — something wrote it outside cfgit.",
-        remedy="Look at the drift, then fold it into history (adopt) or throw it away (restore with --discard-drift / discard_drift=true; the discarded doc is kept in history meta), then retry.",
+        why="The live record differs from what cfgit last recorded: something wrote it outside cfgit.",
+        remedy="Look at the drift. Keep it with adopt, or throw it away with restore --discard-drift (the discarded doc stays in history). Then retry.",
         commands=(
             "cfg diff {record} =HEAD =live",
             "cfg adopt {record} -m 'adopt out-of-band change'",
@@ -142,7 +142,7 @@ _STATE_REMEDIES: dict[str, Next] = {
         docs="SKILL.md#reconcile-drift",
     ),
     "noop": Next(
-        why="The document you committed is identical to the current version — nothing changed.",
+        why="The document you committed is identical to the current version, so nothing changed.",
         remedy="If you expected a change, check your input; otherwise there is nothing to do.",
         commands=("cfg diff {record} =HEAD =live",),
     ),
@@ -153,7 +153,7 @@ _STATE_REMEDIES: dict[str, Next] = {
         docs="SKILL.md#reconcile-drift",
     ),
     "partial": Next(
-        why="A batch started writing and then hit an error partway — some records were applied, some were not.",
+        why="A batch started writing and then hit an error partway: some records were applied, some were not.",
         remedy="Inspect `results`/`failed`/`pending`, then rerun the same command; already-applied records are no-ops.",
         commands=("cfg status",),
     ),
@@ -279,7 +279,7 @@ _IDENTITY_REMEDIES: tuple[tuple[str, Next], ...] = (
     (
         "does not match verified identity",
         Next(
-            why="You passed --author, but this env verifies identity from a token / DB principal — a self-asserted author is not accepted.",
+            why="You passed --author, but this env verifies identity from a token / DB principal, so a self-asserted author is not accepted.",
             remedy="Drop --author; let cfgit read your verified identity (CFGIT_IDENTITY_TOKEN or your DB credential).",
             commands=("cfg whoami",),
             docs="IDENTITY_AND_ATTRIBUTION.md",
@@ -372,9 +372,17 @@ def next_for(
     return nxt.substitute(record, env=env, from_env=from_env)
 
 
-def render_text(nxt: Next) -> str:
-    """Human prose for the CLI/UI: why → remedy → copy-paste commands."""
-    lines = [nxt.why, f"→ {nxt.remedy}"]
+def render_text(nxt: Next, width: int = 80) -> str:
+    """Human prose for the CLI/UI: why → remedy → copy-paste commands. Prose wraps at word
+    boundaries (a terminal would otherwise break mid-word, e.g. `--discard-` / `drift`);
+    commands never wrap, so they stay copy-pasteable."""
+    import textwrap
+
+    def wrap(text: str, first: str, rest: str) -> list[str]:
+        return textwrap.wrap(text, width=width, initial_indent=first, subsequent_indent=rest,
+                             break_long_words=False, break_on_hyphens=False) or [first.rstrip()]
+
+    lines = [*wrap(nxt.why, "", ""), *wrap(nxt.remedy, "→ ", "  ")]
     if nxt.commands:
         lines.append("  Try:")
         lines.extend(f"    {cmd}" for cmd in nxt.commands)

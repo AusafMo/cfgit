@@ -311,7 +311,7 @@ def cfg_bulk_commit(
     {"collection:id": {...}, ...}, or a JSON string in either shape.
 
     Set dry_run=true to preview every record's delta (would_commit / noop / changed_outside_cfgit)
-    without writing — recommended before a collection-scale replace.
+    without writing; recommended before a collection-scale replace.
     """
     return _call(
         "bulk_commit",

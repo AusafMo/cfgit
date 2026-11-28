@@ -1201,7 +1201,7 @@ function renderHistory(rec){
     ${rec?`<span class="tag ${rec.state==="clean"?"":dcls(rec.state)}" style="${rec.state==="clean"?"color:var(--moss);background:var(--moss-bg)":""}">${rec.state==="clean"?"clean":rec.state==="new"?"new":rec.state==="deleted"?"deleted":"drift"}</span>`:""}</div></div>
     <div class="rail">`;
   if(drift){h+=`<div class="node live" data-live="1"><div class="line"></div><div class="mk"></div>
-    <div class="msg">Live now — edited outside cfgit</div>
+    <div class="msg">Live now: edited outside cfgit</div>
     <div class="sub"><span class="op">live</span><span>uncommitted change in the database</span></div></div>`;}
   for(const e of S.hist){const sh=(e.oid||"").slice(0,7);const when=(e.recorded_at||"").replace("T"," ").slice(0,16);const op=e.op||"commit";
     h+=`<div class="node ${opClass(op)}" data-seq="${e.seq}"><div class="line"></div><div class="mk"></div>
@@ -1263,7 +1263,7 @@ async function showImpact(opts){
     const objLine=x=>{
       const label=x.config_id||x.record_id||x.id||x.name||x.collection||"record";
       const reason=x.reason||x.summary||x.impact||x.note||"";
-      return `<strong>${esc(label)}</strong>${reason?` — ${mdi(reason)}`:""}`;
+      return `<strong>${esc(label)}</strong>${reason?`: ${mdi(reason)}`:""}`;
     };
     const asList=v=>Array.isArray(v)?`<ul class="llmul">${v.map(x=>`<li>${x&&typeof x==="object"?objLine(x):mdi(x)}</li>`).join("")}</ul>`:mdi(v);
     if(ov.summary)parts.push(`<div class="body">${mdi(ov.summary)}</div>`);
@@ -1278,7 +1278,7 @@ async function showImpact(opts){
     const prov=(S.impact&&S.impact.provider)?esc(S.impact.provider):"the configured provider";
     llmHtml=`<div class="llm"><div class="who">LLM narration</div><div class="off">The impact above is computed locally. Narration sends this record's diff to ${prov}. <button class="btn" id="aNarrate" style="margin-left:6px">Narrate with LLM</button></div></div>`;
   } else {
-    llmHtml=`<div class="llm"><div class="who">LLM narration</div><div class="off">off — enable <span class="mono">[connections]</span> in .cfg.toml for a written explanation of what this change does to the system. Everything above is computed locally, no data leaves your machine.</div></div>`;
+    llmHtml=`<div class="llm"><div class="who">LLM narration</div><div class="off">Off. Enable <span class="mono">[connections]</span> in .cfg.toml for a written explanation of what this change does to the system. Everything above is computed locally, no data leaves your machine.</div></div>`;
   }
   const scopedAgainst=[...S.against].filter(k=>k!==S.sel);
   const scopeRow=scopedAgainst.length
@@ -1289,7 +1289,7 @@ async function showImpact(opts){
     <div class="ib">
       <div class="sum">${esc(d.summary||"")}</div>
       ${scopeRow}
-      <div class="row"><span class="k">changed</span>${(d.changed_paths||[]).map(p=>`<span class="cat">${esc(p)}</span>`).join(" ")||`<span class="off">—</span>`}</div>
+      <div class="row"><span class="k">changed</span>${(d.changed_paths||[]).map(p=>`<span class="cat">${esc(p)}</span>`).join(" ")||`<span class="off">none</span>`}</div>
       <div class="row"><span class="k">categories</span>${cats}</div>
       <div class="row"><span class="k">affects</span>${affHtml}</div>
       ${codeHtml}
@@ -1471,7 +1471,7 @@ function openAdopt(rec){modal(`<h3>Adopt live change</h3><div class="b">
   <div class="f"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn go" id="mGo">Adopt live change</button></div>`);
   $("mGo").onclick=async()=>{$("mGo").disabled=true;const r=await api("adopt",{record:S.sel,message:$("mMsg").value||"adopt"});after(r,"Adopted");};}
 function openRestore(rec,ref){modal(`<h3>Restore ${esc(ref)}</h3><div class="b">
-  <div class="desc">Re-apply the <b>${esc(ref)}</b> version of <b>${esc(rec?rec.record_id:S.sel)}</b> as a new version on top. Nothing is lost — restore is non-destructive.</div>
+  <div class="desc">Re-apply the <b>${esc(ref)}</b> version of <b>${esc(rec?rec.record_id:S.sel)}</b> as a new version on top. Nothing is lost: restore is non-destructive.</div>
   <div><label>Reason</label><input id="mMsg" value="restore ${esc(ref)}" autocomplete="off"></div></div>
   <div class="f"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn warn" id="mGo">Restore</button></div>`);
   $("mGo").onclick=async()=>{$("mGo").disabled=true;const r=await api("restore",{record:S.sel,ref:ref,message:$("mMsg").value||("restore "+ref)});after(r,"Restored");};}

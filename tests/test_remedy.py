@@ -57,9 +57,11 @@ def test_permission_denied_variants_differentiate():
 def test_render_text_includes_why_remedy_and_commands():
     nxt = remedy.next_for(state="changed_outside_cfgit", record="agent_configs:planner")
     text = remedy.render_text(nxt)
-    assert nxt.why in text
+    assert " ".join(text.split()).startswith(nxt.why)  # prose is wrapped, words intact
     assert "→" in text
-    assert "cfg adopt agent_configs:planner" in text
+    assert "    cfg adopt agent_configs:planner -m 'adopt out-of-band change'" in text  # commands never wrap
+    assert all(len(line) <= 80 for line in text.splitlines() if not line.startswith("    cfg "))
+    assert "—" not in text
 
 
 def test_open_mode_predicate():

@@ -14,6 +14,10 @@ change it makes, and refuses to overwrite a change it did not record.
   <img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20260802/cfgit-pull-request.png" alt="A cfgit pull request over live records" width="32%" />
 </p>
 
+<p align="center">
+  <img src="docs/assets/cfgit-drift.gif" alt="Someone edits a record straight in Mongo; cfg status flags the drift, cfg set refuses to overwrite it and explains the fix, then adopt and the edit go through and status is clean" width="100%" />
+</p>
+
 ## What you get
 
 - **Drift detection.** `cfg status` shows records someone changed outside cfgit; `cfg diff`
@@ -76,12 +80,13 @@ cfg ui                                          # local web UI
 codex mcp add cfgit -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp
 ```
 
+[![Install in Claude Desktop](https://img.shields.io/badge/Claude_Desktop-Install_extension-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://github.com/AusafMo/cfgit/releases/latest/download/cfgit.mcpb)
 [![Add cfgit MCP server to Cursor](https://cursor.com/deeplink/mcp-install-dark.png)](https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3AsbW9uZ28scG9zdGdyZXNdIiwiY2ZnLW1jcCJdfQ%3D%3D)
 
 Any other MCP client: `uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp` over stdio, with `CFG_CONFIG` set to
-your `.cfg.toml`. Claude Desktop: install `cfgit.mcpb` from the
-[latest release](https://github.com/AusafMo/cfgit/releases/latest). Details in
-[docs/AGENTS.md](docs/AGENTS.md).
+your `.cfg.toml`. The Claude Desktop button downloads `cfgit.mcpb`; open it and pick your
+`.cfg.toml`. ChatGPT and claude.ai on the web only connect to remote MCP servers, and cfgit runs
+locally beside your database. Details in [docs/AGENTS.md](docs/AGENTS.md).
 
 ## Documentation
 
