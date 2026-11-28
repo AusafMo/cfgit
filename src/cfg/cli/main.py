@@ -56,6 +56,10 @@ def main(argv: list[str] | None = None) -> int:
             )
         raise
     args.json = _resolve_json_mode(explicit_json=bool(args.json or json_mode))
+    if args.cmd == "demo":
+        from cfg import demo
+
+        return demo.stop() if args.stop else demo.run(step=args.step, keep=args.keep, pace=0.0 if args.fast else 0.6)
     if args.cmd == "ui":
         from cfg.ui.server import run_ui
 
@@ -340,6 +344,13 @@ def _parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--host", default="127.0.0.1")
     p_ui.add_argument("--port", type=int, default=8765)
     p_ui.add_argument("--no-open", action="store_true")
+
+    p_demo = sub.add_parser("demo", help="try cfgit on a throwaway database with sample configs (nothing to set up)")
+    p_demo.add_argument("--step", action="store_true", help="wait for Enter between steps")
+    p_demo.add_argument("--fast", action="store_true", help="no pauses between steps")
+    p_demo.add_argument("--keep", action="store_true",
+                        help="leave the demo database running afterwards (to try commands or hand it to an agent)")
+    p_demo.add_argument("--stop", action="store_true", help="stop a database left running by --keep")
     return parser
 
 

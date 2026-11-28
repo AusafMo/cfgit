@@ -3,6 +3,27 @@
 This guide covers the day-to-day cfgit workflow. Upgrading from 0.4.x? Read
 [UPGRADING.md](UPGRADING.md) first.
 
+## Try it without a database
+
+```bash
+uvx --python 3.12 --from 'cfgit[demo]' cfg demo
+```
+
+`cfg demo` starts a throwaway Postgres (embedded, so no Docker needed; it falls back to a
+`postgres:16-alpine` container where the embedded one has no build, such as Linux ARM), seeds three
+sample config records and plays the core story with real commands: a tracked change, an edit made
+straight in the database, the refusal, `diff`, `adopt`, `restore --discard-drift` and `restore @1`.
+It runs in a temp directory, never reads your `.cfg.toml` or `CFG_*` settings, and removes
+everything when it ends.
+
+- `--step` waits for Enter between steps; `--fast` drops the pauses.
+- `--keep` leaves the database running and prints the config path and the MCP server config, so you
+  can try commands yourself or hand it to an agent and watch the same refusal there.
+  `cfg demo --stop` shuts it down.
+
+The `--python 3.12` pin is there because the embedded Postgres package ships builds up to Python
+3.12; uv downloads that Python for you.
+
 ## Initial setup
 
 Create `.cfg.toml`, then initialize cfgit's history tables or collections:
