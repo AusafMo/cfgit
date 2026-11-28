@@ -52,6 +52,50 @@ def strip_for_hash(doc: dict[str, Any], coll: CollectionConfig) -> dict[str, Any
     return out
 
 
+def preserve_ignored(new_doc: dict[str, Any], current: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
+    """The doc to write over `current`: ignored content (`ignore_fields`, `ignore_patterns`,
+    `ignore_paths`) always keeps its live value, whatever the payload says. cfgit neither hashes
+    nor diffs ignored content, so it must not change it either: a value the payload sends is
+    dropped, and one the payload omits is kept rather than deleted."""
+    out = deepcopy(new_doc)
+    for key in list(out):
+        if _ignored_key(key, coll):
+            out.pop(key)
+    for key, value in current.items():
+        if _ignored_key(key, coll):
+            out[key] = deepcopy(value)
+    for path in coll.ignore_paths:
+        found, value = _find_path(current, path)
+        if found:
+            _put_path(out, path, deepcopy(value))
+        else:
+            _drop_path(out, path)
+    return out
+
+
+def _ignored_key(key: str, coll: CollectionConfig) -> bool:
+    return key in coll.ignore_fields or any(fnmatch.fnmatchcase(key, pat) for pat in coll.ignore_patterns)
+
+
+def _find_path(doc: dict[str, Any], dotted: str) -> tuple[bool, Any]:
+    cur: Any = doc
+    for part in [p for p in dotted.split(".") if p]:
+        if not isinstance(cur, dict) or part not in cur:
+            return False, None
+        cur = cur[part]
+    return True, cur
+
+
+def _put_path(doc: dict[str, Any], dotted: str, value: Any) -> None:
+    parts = [p for p in dotted.split(".") if p]
+    cur: Any = doc
+    for part in parts[:-1]:
+        if not isinstance(cur.get(part), dict):
+            cur[part] = {}
+        cur = cur[part]
+    cur[parts[-1]] = value
+
+
 def _drop_path(doc: dict[str, Any], dotted: str) -> None:
     parts = [p for p in dotted.split(".") if p]
     if not parts:
