@@ -1,5 +1,11 @@
 # Upgrading
 
+## 0.6.1 → 0.6.2
+
+Nothing to change. New: `cfg demo` (`uvx --python 3.12 --from 'cfgit[demo]' cfg demo`), a
+zero-setup walkthrough on a throwaway Postgres; see [USAGE.md](USAGE.md#try-it-without-a-database).
+A new `demo` extra brings its dependencies.
+
 ## 0.6.0 → 0.6.1
 
 - **`cfg impact --llm` needs a provider you chose.** `[connections].ai_provider` no longer defaults

@@ -101,6 +101,17 @@ class PostgresAdapter:
             raise AmbiguousConfig(f"{collection}:{record_id}")
         return dict(rows[0]["doc"]) if rows else None
 
+    def ensure_live_table(self, collection: str) -> None:
+        """Create a collection's live table in the shape cfgit expects (id column named by
+        `id_field`, `live_when` columns, `doc jsonb`) if it does not exist. Used by `cfg demo`;
+        real deployments own their tables."""
+        coll = self.project.collection(collection)
+        columns = [f"{_ident(coll.id_field)} text NOT NULL"]
+        columns += [f"{_ident(key)} jsonb" for key in coll.live_when]
+        columns.append("doc jsonb NOT NULL")
+        with self.conn.cursor() as cur:
+            cur.execute(f"CREATE TABLE IF NOT EXISTS {_ident(collection)} ({', '.join(columns)})")
+
     def put_record(self, collection: str, record_id: str, doc: dict) -> None:
         with self.conn.transaction():
             self._put_record(collection, record_id, doc)
