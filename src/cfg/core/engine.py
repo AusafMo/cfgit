@@ -1136,11 +1136,13 @@ class Engine:
         message = _require_message(message)
         coll = self.config.collection(ref.collection)
         doc = self._new_record_doc(ref, self.decode_doc(doc), coll)
+        # head before live: a concurrent add that commits between the two reads then shows up
+        # as "already exists", never as a head without a live doc
+        head = self.adapter.get_head(ref.collection, ref.record_id)
         if self.adapter.get_record(ref.collection, ref.record_id) is not None:
             raise ValueError(
                 f"{ref.collection}:{ref.record_id} already exists; change it with cfg commit / cfg set"
             )
-        head = self.adapter.get_head(ref.collection, ref.record_id)
         if head and head.get("op") != "delete":
             raise ValueError(
                 f"{ref.collection}:{ref.record_id} has cfgit history but no live doc (deleted outside "
