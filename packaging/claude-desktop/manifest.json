@@ -1,0 +1,35 @@
+{
+  "manifest_version": "0.4",
+  "name": "cfgit",
+  "display_name": "cfgit",
+  "version": "0.6.0",
+  "description": "Git-style versioning for live database records: status, diff, preview, commit, promote and restore through drift-guarded writes.",
+  "long_description": "cfgit versions records in a live MongoDB or Postgres datastore without owning it. Every write goes through a drift-guarded, transactional path and becomes a history version you can diff, promote between environments, and restore. Point it at your project's .cfg.toml.",
+  "author": { "name": "Mohammad Ausaf", "url": "https://github.com/AusafMo" },
+  "homepage": "https://github.com/AusafMo/cfgit",
+  "documentation": "https://github.com/AusafMo/cfgit/blob/main/docs/AGENTS.md",
+  "support": "https://github.com/AusafMo/cfgit/issues",
+  "server": {
+    "type": "uv",
+    "entry_point": "src/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", "${__dirname}", "src/server.py"],
+      "env": { "CFG_CONFIG": "${user_config.config_file}" }
+    }
+  },
+  "user_config": {
+    "config_file": {
+      "type": "file",
+      "title": "cfgit config (.cfg.toml)",
+      "description": "Your project's .cfg.toml. It names the databases, collections and environments cfgit works on.",
+      "required": true
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "linux", "win32"],
+    "runtimes": { "python": ">=3.11" }
+  },
+  "keywords": ["database", "config", "versioning", "mongodb", "postgres"],
+  "license": "Apache-2.0"
+}

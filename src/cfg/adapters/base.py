@@ -36,6 +36,15 @@ class NoSuchConfig(Exception):
     """No live record matched where one was required. Exit 5."""
 
 
+class CommitOutcomeUnknown(Exception):
+    """The store lost the commit acknowledgement and cfgit could not read back whether the
+    write landed. Check `cfg log <record>` for `seq` before retrying. Exit 3."""
+
+    def __init__(self, message: str, *, records: list[dict] | None = None) -> None:
+        super().__init__(message)
+        self.records = records or []
+
+
 class AtomicityUnavailable(Exception):
     """The backend cannot make the requested mutation atomically. Exit 3."""
 

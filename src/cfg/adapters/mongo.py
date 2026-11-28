@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -13,6 +13,7 @@ from cfg.adapters.base import (
     ApplyResult,
     AtomicityUnavailable,
     AtomicityReport,
+    CommitOutcomeUnknown,
     HistoryEnvMismatch,
     NoSuchConfig,
     ReconcileReport,
@@ -26,7 +27,7 @@ from cfg.core.hashing import hash_doc, preserve_ignored, strip_for_hash
 try:  # pragma: no cover - exercised only when mongo extra is installed
     from pymongo import ASCENDING, MongoClient
     from pymongo.client_session import ClientSession
-    from pymongo.errors import OperationFailure
+    from pymongo.errors import OperationFailure, PyMongoError
 except ModuleNotFoundError as exc:  # pragma: no cover
     raise ModuleNotFoundError("install cfgit[mongo] to use MongoAdapter") from exc
 
@@ -287,11 +288,61 @@ class MongoAdapter:
 
     def _apply_many_once(self, *, items: list[ApplyItem], put_refs: list[dict]) -> list[ApplyResult]:
         with self.client.start_session() as session:
-            with session.start_transaction():
+            session.start_transaction()
+            try:
                 results = [self._apply_item(item, session=session) for item in items]
                 for doc in put_refs:
                     self._put_ref(doc, session=session)
+            except BaseException:
+                session.abort_transaction()
+                raise
+            self._commit(session, items, results)
         return results
+
+    def _commit(self, session: ClientSession, items: list[ApplyItem], results: list[ApplyResult]) -> None:
+        """Commit, and never report a write we can't confirm. On a lost acknowledgement
+        (UnknownTransactionCommitResult) retry the commit (idempotent per the transactions
+        spec), then read our own history rows back to learn whether it landed."""
+        lost: PyMongoError | None = None
+        for _ in range(_COMMIT_ATTEMPTS):
+            try:
+                session.commit_transaction()
+                return
+            except PyMongoError as exc:
+                if not _has_label(exc, "UnknownTransactionCommitResult"):
+                    raise
+                lost = exc
+        assert lost is not None
+        try:
+            landed = [self._history_row_exists(item, result) for item, result in zip(items, results)]
+        except PyMongoError as exc:
+            raise CommitOutcomeUnknown(
+                f"the database did not confirm the commit and cfgit could not check ({exc})",
+                records=[_outcome_record(r) for r in results],
+            ) from lost
+        if all(landed):
+            return  # it committed; the acknowledgement was lost on the way back
+        if not any(landed):
+            raise lost  # nothing landed, so retrying is safe
+        raise CommitOutcomeUnknown(
+            "the database reported part of an atomic commit; check every record before retrying",
+            records=[_outcome_record(r) for r in results],
+        )
+
+    def _history_row_exists(self, item: ApplyItem, result: ApplyResult) -> bool:
+        recorded_at = item.entry["recorded_at"]
+        floor = recorded_at.replace(microsecond=(recorded_at.microsecond // 1000) * 1000)
+        query = {
+            "env": self.env_name,
+            "collection": result.collection,
+            "record_id": result.record_id,
+            "seq": result.seq,
+            "oid": result.oid,
+            "author": item.entry.get("author"),
+            # BSON dates hold milliseconds; match our own write, not an identical one by someone else
+            "recorded_at": {"$gte": floor, "$lt": floor + timedelta(milliseconds=1)},
+        }
+        return self.history.find_one(query, projection={"_id": 1}) is not None
 
     def _apply_once(
         self,
@@ -305,22 +356,17 @@ class MongoAdapter:
         make_head: bool,
         seed_missing: bool,
     ) -> ApplyResult:
-        with self.client.start_session() as session:
-            with session.start_transaction():
-                result = self._apply_item(
-                    ApplyItem(
-                        collection=collection,
-                        record_id=record_id,
-                        new_doc=new_doc,
-                        entry=entry,
-                        expected_head_oid=expected_head_oid,
-                        expected_live_oid=expected_live_oid,
-                        make_head=make_head,
-                        seed_missing=seed_missing,
-                    ),
-                    session=session,
-                )
-        return result
+        item = ApplyItem(
+            collection=collection,
+            record_id=record_id,
+            new_doc=new_doc,
+            entry=entry,
+            expected_head_oid=expected_head_oid,
+            expected_live_oid=expected_live_oid,
+            make_head=make_head,
+            seed_missing=seed_missing,
+        )
+        return self._apply_many_once(items=[item], put_refs=[])[0]
 
     def _apply_item(self, item: ApplyItem, *, session: ClientSession) -> ApplyResult:
         collection = item.collection
@@ -413,10 +459,12 @@ class MongoAdapter:
         )
 
     def add_tag(self, *, collection: str, record_id: str, seq: int, tag: str) -> None:
-        self.history.update_one(
+        result = self.history.update_one(
             {"env": self.env_name, "collection": collection, "record_id": record_id, "seq": seq},
             {"$addToSet": {"tags": tag}},
         )
+        if result.matched_count == 0:
+            raise NoSuchConfig(f"{collection}:{record_id}@{seq}")
 
     def remove_tag(self, *, collection: str, record_id: str, seq: int, tag: str) -> None:
         self.history.update_one(
@@ -713,6 +761,18 @@ def _set_path(doc: dict[str, Any], dotted: str, value: Any) -> None:
             cur[part] = nxt
         cur = nxt
     cur[parts[-1]] = value
+
+
+_COMMIT_ATTEMPTS = 3
+
+
+def _has_label(exc: Exception, label: str) -> bool:
+    has_error_label = getattr(exc, "has_error_label", None)
+    return bool(callable(has_error_label) and has_error_label(label))
+
+
+def _outcome_record(result: ApplyResult) -> dict:
+    return {"collection": result.collection, "record_id": result.record_id, "seq": result.seq, "oid": result.oid}
 
 
 def _is_transient_transaction_error(exc: OperationFailure) -> bool:

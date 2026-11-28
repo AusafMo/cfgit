@@ -5,14 +5,23 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, is_dataclass
 from datetime import datetime, time, timedelta, timezone
 import json
+import re
 from pathlib import Path
 from typing import Any
 
-from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfig, StaleHead, StaleLive
+from cfg.adapters.base import (
+    AmbiguousConfig,
+    AtomicityUnavailable,
+    CommitOutcomeUnknown,
+    NoSuchConfig,
+    StaleHead,
+    StaleLive,
+)
 from cfg.core.authz import PermissionDenied, permission_role
+from cfg.core.codec import encode_extended_json
 from cfg.core.config import ProjectConfig, load_config
 from cfg.core.diff import format_diff
-from cfg.core.hashing import hash_doc
+from cfg.core.hashing import _ignored_key, hash_doc
 from cfg.core.engine import (
     BranchingDisabled, Engine, ListOp, RecordRef, SecretBlocked, TypeChangeBlocked, promoted_doc,
 )
@@ -63,7 +72,7 @@ def read_engine(project: ProjectConfig, env_name: str) -> Engine:
 
 def _adapter_for(project: ProjectConfig, env_name: str):
     if env_name not in project.envs:
-        raise ValueError(f"unknown env: {env_name}")
+        raise ValueError(f"unknown env: {env_name} (configured: {', '.join(sorted(project.envs)) or 'none'})")
     env = project.envs[env_name]
     if env.database == "mongo":
         from cfg.adapters.mongo import MongoAdapter
@@ -76,29 +85,35 @@ def _adapter_for(project: ProjectConfig, env_name: str):
     raise ValueError(f"unsupported database for v1 slice: {env.database}")
 
 
-def envelope(fn, *args, record: str | None = None, **kwargs) -> dict[str, Any]:
+def envelope(fn, *args, record: str | None = None, env_name: str | None = None, **kwargs) -> dict[str, Any]:
+    """`env_name`: the env the action ran against, so remedy commands name it (a promote's
+    drift is in the target env, and following a remedy in the wrong env just loops)."""
     try:
         data, code = fn(*args, **kwargs)
         status = "ok" if code == EXIT_OK else "dirty" if code == EXIT_DIRTY else "error"
         env = {"status": status, "code": code, "message": "", "data": to_json(data)}
-        _attach_next(env, record=record)
+        _attach_next(env, record=record, env_name=env_name)
         return env
     except AmbiguousConfig as exc:
-        return _error("bad_config", EXIT_INVARIANT, exc, record=record)
+        return _error("bad_config", EXIT_INVARIANT, exc, record=record, env_name=env_name)
     except (StaleHead, StaleLive) as exc:
-        return _error("changed_outside_cfgit", EXIT_DIRTY, exc, record=record)
+        return _error("changed_outside_cfgit", EXIT_DIRTY, exc, record=record, env_name=env_name)
     except PermissionDenied as exc:
-        return _error("forbidden", EXIT_FORBIDDEN, exc, record=record)
+        return _error("forbidden", EXIT_FORBIDDEN, exc, record=record, env_name=env_name)
     except IdentityError as exc:
-        return _error("identity_required", EXIT_FORBIDDEN, exc, record=record)
+        return _error("identity_required", EXIT_FORBIDDEN, exc, record=record, env_name=env_name)
     except AtomicityUnavailable as exc:
-        return _error("atomicity_unavailable", EXIT_STORAGE, exc, record=record)
+        return _error("atomicity_unavailable", EXIT_STORAGE, exc, record=record, env_name=env_name)
+    except CommitOutcomeUnknown as exc:
+        env = _error("commit_unknown", EXIT_STORAGE, exc, record=record, env_name=env_name)
+        env["data"] = {"records": to_json(exc.records)}
+        return env
     except NoSuchConfig as exc:
-        return _error("not_found", EXIT_NOT_FOUND, exc, record=record)
+        return _error("not_found", EXIT_NOT_FOUND, exc, record=record, env_name=env_name)
     except (BranchingDisabled, SecretBlocked, ValueError, FileNotFoundError, KeyError) as exc:
-        return _error("error", EXIT_ARG, exc, record=record)
+        return _error("error", EXIT_ARG, exc, record=record, env_name=env_name)
     except Exception as exc:
-        return _error("error", EXIT_STORAGE, exc, record=record)
+        return _error("error", EXIT_STORAGE, exc, record=record, env_name=env_name)
 
 
 def whoami(engine: Engine) -> tuple[dict[str, Any], int]:
@@ -204,6 +219,7 @@ def import_records(
     all_records: bool,
     message: str,
     allow_secret: bool = False,
+    dry_run: bool = False,
 ) -> tuple[Any, int]:
     if not all_records and not record:
         raise ValueError("import needs all_records=true or a record")
@@ -211,6 +227,7 @@ def import_records(
         parse_record(record) if record else None,
         message=message,
         allow_secret=allow_secret,
+        dry_run=dry_run,
     )
     return result, EXIT_OK
 
@@ -306,9 +323,16 @@ def commit(
     branch: str | None = None,
     dry_run: bool = False,
     expected_live_oid: str | None = None,
+    allow_remove_fields: bool = True,
 ) -> tuple[dict[str, Any], int]:
     """`expected_live_oid`: the live oid the caller read before building `doc` (e.g. from
-    cfg show =live); the commit refuses with stale_base if live moved since."""
+    cfg show =live); the commit refuses with stale_base if live moved since.
+    `allow_remove_fields=False` (the MCP default) refuses a doc that would drop top-level
+    fields live has: commit is a full replace, and a partial doc is the usual agent mistake."""
+    if not allow_remove_fields:
+        removed = removed_fields(engine, parse_record(record), doc)
+        if removed:
+            return _fields_removed([{"record": record, "fields": removed}]), EXIT_DIRTY
     on_branch = bool(branch and branch != engine.config.branches.default_branch)
     if dry_run:
         if on_branch:
@@ -316,6 +340,7 @@ def commit(
         result = engine.commit_preview(
             parse_record(record), doc, allow_secret=allow_secret, allow_type_change=allow_type_change
         )
+        result["impact"] = dry_run_impact(engine, record)
     elif on_branch:
         result = engine.branch_commit(
             branch, parse_record(record), doc, message=message,
@@ -329,6 +354,47 @@ def commit(
         )
     code = EXIT_DIRTY if result.get("state") in {"changed_outside_cfgit", "stale_base"} else EXIT_OK
     return result, code
+
+
+def dry_run_impact(engine: Engine, record: str) -> dict[str, Any]:
+    """What a previewed write would touch: other records that mention this id and code that
+    reads it (code_refs). Lets an agent see impact before writing, which `impact` (it compares
+    stored refs) cannot do for a change that does not exist yet."""
+    from cfg.impact.overview import code_references, references
+
+    return {"affected_records": references(engine, record),
+            "code_references": code_references(engine, record)["matches"]}
+
+
+def removed_fields(engine: Engine, ref: RecordRef, doc: dict[str, Any]) -> list[str]:
+    """Top-level fields live has that `doc` leaves out (so a full-replace commit would delete
+    them). Fields cfgit keeps on its own are not counted: the id field, live_when, ignored
+    fields, secret fields (they keep their live value) and the store's own id (`_id`)."""
+    live = engine.adapter.get_record(ref.collection, ref.record_id)
+    if live is None or not isinstance(doc, dict):
+        return []
+    coll = engine.config.collection(ref.collection)
+    kept = {coll.id_field, *coll.live_when, *(path.split(".")[0] for path in coll.secret_fields)}
+    storage_id = getattr(engine.adapter, "storage_id_field", None)
+    if storage_id:
+        kept.add(storage_id)
+    return sorted(
+        key for key in live
+        if key not in doc and key not in kept and not _ignored_key(key, coll)
+    )
+
+
+def _fields_removed(records: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "state": "fields_removed",
+        "records": records,
+        "message": (
+            "commit replaces the whole document, and this one leaves out fields live has, so "
+            "they would be deleted. Send the full document (cfg_show ref=\"=live\", edit, commit), "
+            "use cfg_set for a partial edit, or pass allow_remove_fields=true if removing them is "
+            "intended."
+        ),
+    }
 
 
 def set_fields(
@@ -352,6 +418,7 @@ def set_fields(
         result = engine.commit_preview(
             ref, doc, allow_secret=allow_secret, allow_type_change=allow_type_change, decode=False
         )
+        result["impact"] = dry_run_impact(engine, record)
         return result, EXIT_OK
     result = engine.commit(
         ref, doc, message=message, allow_secret=allow_secret, allow_type_change=allow_type_change,
@@ -395,13 +462,36 @@ def _coerce_value(raw: str) -> Any:
         return raw
 
 
+_ASSIGNMENT_KEY = re.compile(r"(?:^|\s)([A-Za-z_][\w.\-]*(?:\+=|-=|=))")
+
+
+def _split_assignment_string(text: str) -> list[str]:
+    """`"retry.max=5 tools+=[\"a\",\"b\"] note=two words"` -> one `field=value` token per key.
+    A value runs to the next ` key=` (so it may hold spaces and JSON as written); it is never
+    shell-unquoted, which used to turn `["a","b"]` into the string `[a,b]`."""
+    starts = list(_ASSIGNMENT_KEY.finditer(text))
+    if not starts or text[: starts[0].start()].strip():
+        raise ValueError(
+            'assignments must be an object ({"retry.max": 5}), a list of {field, value, op}, '
+            'or "field=value" pairs separated by spaces'
+        )
+    tokens = []
+    for i, match in enumerate(starts):
+        end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
+        tokens.append(text[match.start(1):end].strip())
+    return tokens
+
+
 def _assignments_from_payload(value: Any) -> list[tuple[str, Any]]:
     """Accept assignments as a dict {path: typed_value} (MCP), a list of `field=value` strings
     (CLI), or a JSON string of either."""
     if value is None:
         raise ValueError("set needs assignments")
     if isinstance(value, str):
-        value = json.loads(value)
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return parse_assignments(_split_assignment_string(value))
     if isinstance(value, dict):
         # {"orgs+=": "abc"} / {"orgs-=": "abc"} are list edits, like the CLI tokens
         out: list[tuple[str, Any]] = []
@@ -438,8 +528,17 @@ def bulk_commit(
     allow_type_change: bool = False,
     branch: str | None = None,
     dry_run: bool = False,
+    allow_remove_fields: bool = True,
 ) -> tuple[dict[str, Any], int]:
     parsed = _bulk_commit_items(items)
+    if not allow_remove_fields:
+        offenders = [
+            {"record": f"{ref.collection}:{ref.record_id}", "fields": fields}
+            for ref, doc in parsed
+            if (fields := removed_fields(engine, ref, doc))
+        ]
+        if offenders:
+            return _fields_removed(offenders), EXIT_DIRTY
     if dry_run:
         if branch and branch != engine.config.branches.default_branch:
             raise ValueError("--dry-run is only supported on the main-branch commit path")
@@ -518,16 +617,28 @@ def log(
     return engine.log(parse_record(record), limit=limit, since=since_dt), EXIT_OK
 
 
+_TIME_FORMS = "an ISO date (2026-11-28), an ISO date-time (2026-11-28T09:30:00Z), or a relative 7d / 12h / 30m"
+
+
+def _relative(value: str) -> datetime | None:
+    units = {"d": timedelta(days=1), "h": timedelta(hours=1), "m": timedelta(minutes=1)}
+    if value[:-1].isdigit() and value[-1:] in units:
+        return datetime.now(timezone.utc) - int(value[:-1]) * units[value[-1]]
+    return None
+
+
 def _parse_since(raw: str) -> datetime:
     """`--since` takes an ISO date/datetime (start of day for a bare date) or a relative
-    `<n>d` / `<n>h`."""
+    `<n>d` / `<n>h` / `<n>m`."""
     value = raw.strip()
-    if value[:-1].isdigit() and value[-1:] in {"d", "h"}:
-        amount = int(value[:-1])
-        return datetime.now(timezone.utc) - (timedelta(days=amount) if value.endswith("d") else timedelta(hours=amount))
-    if len(value) == 10:
-        return datetime.combine(datetime.fromisoformat(value).date(), time.min, tzinfo=timezone.utc)
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if (ago := _relative(value)) is not None:
+        return ago
+    try:
+        if len(value) == 10:
+            return datetime.combine(datetime.fromisoformat(value).date(), time.min, tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"since={raw!r} is not a time: use {_TIME_FORMS}") from None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
@@ -536,7 +647,13 @@ def recent_history(engine: Engine, *, limit: int | None = 50) -> tuple[list[dict
 
 
 def show(engine: Engine, record: str, ref: str) -> tuple[dict[str, Any], int]:
-    return engine.resolve_ref(parse_record(record), ref), EXIT_OK
+    """The version at `ref`. `doc` is Extended JSON ({"$date": ...}, {"$numberDecimal": ...},
+    {"$oid": ...}), the form commit/set/add accept, so show -> edit -> commit round-trips
+    without changing a stored type."""
+    version = dict(engine.resolve_ref(parse_record(record), ref))
+    if isinstance(version.get("doc"), dict):
+        version["doc"] = encode_extended_json(version["doc"])
+    return version, EXIT_OK
 
 
 def adopt(
@@ -546,7 +663,10 @@ def adopt(
     all_records: bool,
     message: str,
     allow_secret: bool = False,
+    dry_run: bool = False,
 ) -> tuple[Any, int]:
+    if dry_run:
+        return _adopt_preview(engine, record, all_records=all_records), EXIT_OK
     if all_records:
         results = []
         for row in engine.status():
@@ -563,6 +683,23 @@ def adopt(
     return engine.adopt(parse_record(record), message=message, allow_secret=allow_secret), EXIT_OK
 
 
+def _adopt_preview(engine: Engine, record: str | None, *, all_records: bool) -> list[dict[str, Any]]:
+    """What adopt would record: each drifted record's change from HEAD to live. Writes nothing."""
+    if not all_records and not record:
+        raise ValueError("adopt needs all_records=true or a record")
+    refs = [parse_record(record)] if record else None
+    rows = engine.status() if refs is None else engine.status(refs[0])
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        ref = RecordRef(row.collection, row.record_id)
+        if row.state != "changed_outside_cfgit":
+            out.append({"collection": row.collection, "record_id": row.record_id, "state": row.state})
+            continue
+        out.append({"collection": row.collection, "record_id": row.record_id, "state": "would_adopt",
+                    "changes": engine.diff(ref, "=HEAD", "=live")})
+    return out
+
+
 def restore(
     engine: Engine,
     *,
@@ -572,9 +709,12 @@ def restore(
     tag: str | None = None,
     dry_run: bool = False,
     message: str,
+    discard_drift: bool = False,
 ) -> tuple[dict[str, Any], int]:
     if as_of and tag:
         raise ValueError("restore accepts only one of as_of or tag")
+    if discard_drift and (as_of or tag):
+        raise ValueError("discard_drift applies to a single-record restore (record + ref)")
     if as_of:
         if record or ref:
             raise ValueError("restore as_of restores all records; omit record and ref")
@@ -587,17 +727,17 @@ def restore(
         result = engine.restore_system_tag(tag, message=message, dry_run=dry_run)
         code = restore_exit_code(result)
         return result, code
-    if dry_run:
-        raise ValueError("dry_run is only supported with system restore")
     if not record or not ref:
         raise ValueError("restore needs record and ref, or as_of/tag")
-    result = engine.restore(parse_record(record), ref, message=message)
+    result = engine.restore(parse_record(record), ref, message=message, dry_run=dry_run, discard_drift=discard_drift)
+    if dry_run:
+        return result, restore_exit_code(result)
     code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
     return result, code
 
 
-def tag(engine: Engine, name: str) -> tuple[list[dict[str, Any]], int]:
-    return engine.tag(name), EXIT_OK
+def tag(engine: Engine, name: str, *, force: bool = False) -> tuple[list[dict[str, Any]], int]:
+    return engine.tag(name, force=force), EXIT_OK
 
 
 def branch_list(engine: Engine) -> tuple[list[dict[str, Any]], int]:
@@ -643,7 +783,15 @@ def pr_close(engine: Engine, pr_id: str) -> tuple[dict[str, Any], int]:
 
 
 def pr_merge(engine: Engine, pr_id: str, *, message: str | None = None) -> tuple[dict[str, Any], int]:
-    return engine.pr_merge(pr_id, message=message), EXIT_OK
+    result = engine.pr_merge(pr_id, message=message)
+    if result.get("state") == "changed_outside_cfgit":
+        result["hint"] = (
+            "main has drift on this record. Discarding it (restore =HEAD --discard-drift) keeps this PR "
+            "mergeable; adopting it moves main, which makes the PR stale, so the change then has to be "
+            "re-committed on the branch from the adopted version and opened as a new PR."
+        )
+    # anything but a merge (stale, changed_outside_cfgit, ...) is a refusal: runtime unchanged
+    return result, EXIT_OK if result.get("state") == "merged" else EXIT_DIRTY
 
 
 def fsck(engine: Engine) -> tuple[dict[str, Any], int]:
@@ -682,21 +830,23 @@ def rm(
     if engine.adapter.get_record(ref.collection, ref.record_id) is None:
         raise NoSuchConfig(record)
     code = code_references(engine, record)
-    refs = references(engine, record) + [
-        {"file": m["file"], "path": m["path"], "line": m["line"], "text": m["text"]} for m in code["matches"]
-    ]
-    impact_info: dict[str, Any] = {"available": True, "affected_records": refs}
-    if refs and not force and not dry_run:
+    records = references(engine, record)
+    impact_info: dict[str, Any] = {"available": True, "affected_records": records,
+                                   "code_references": code["matches"]}
+    referenced = bool(records or code["matches"])
+    if referenced and not force:
+        # a dry run reports the block as its state too: agents branch on `state`
         return {
             "state": "blocked_by_references",
             "record": record,
+            "dry_run": dry_run,
             "impact": impact_info,
             "hint": "other records or code (code_refs) mention this id; update them first, or rerun with --force",
         }, EXIT_DIRTY
     result = engine.rm(ref, message=message, dry_run=dry_run)
     result["impact"] = impact_info
-    if refs:
-        result["blocked_by_references" if dry_run and not force else "forced"] = True
+    if referenced:
+        result["forced"] = True
     code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
     return result, code
 
@@ -732,7 +882,7 @@ def promote(
         raise ValueError("promote needs a record or --tag")
     result = _promote_one(engine, src, parse_record(record), ref=ref, message=message,
                           allow_secret=allow_secret, allow_type_change=allow_type_change, dry_run=dry_run)
-    code = EXIT_DIRTY if result.get("state") in {"changed_outside_cfgit", "stale_base"} else EXIT_OK
+    code = EXIT_DIRTY if result.get("state") in {"changed_outside_cfgit", "stale_base", "source_drifted"} else EXIT_OK
     return result, code
 
 
@@ -751,6 +901,13 @@ def _promote_one(
     if source.get("op") == "delete":
         return {"collection": record.collection, "record_id": record.record_id, "state": "deleted_in_source",
                 "from": {"env": src.env, "seq": source.get("seq")}}
+    if ref.lstrip("=") == "live":
+        # a tracked source whose live doc drifted from its recorded head: promoting it would
+        # ship an out-of-band edit to the target unreviewed
+        head = src.adapter.get_head(record.collection, record.record_id)
+        if head is not None and head.get("op") != "delete" and head.get("oid") != source.get("oid"):
+            return {"collection": record.collection, "record_id": record.record_id, "state": "source_drifted",
+                    "from": {"env": src.env, "live_oid": source.get("oid"), "head_oid": head.get("oid")}}
     coll = target.config.collection(record.collection)
     target_live = target.adapter.get_record(record.collection, record.record_id)
     doc = promoted_doc(source["doc"], target_live, coll,
@@ -766,9 +923,7 @@ def _promote_one(
         result = target.commit(record, doc, message=message, allow_secret=allow_secret,
                                allow_type_change=allow_type_change, extra_meta={"promoted_from": provenance},
                                base_live_oid=hash_doc(target_live, coll))
-    from cfg.impact.overview import references
-
-    impact_info: dict[str, Any] = {"available": True, "affected_records": references(target, label)}
+    impact_info: dict[str, Any] = {"available": True, **dry_run_impact(target, label)}
     return {"collection": record.collection, "record_id": record.record_id, **result,
             "from": provenance, "to": target.env, "impact": impact_info}
 
@@ -834,10 +989,16 @@ def impact(
     provider: str | None = None,
     model: str | None = None,
     against: list[str] | None = None,
+    proposed: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], int]:
+    """With `proposed` (a document not written yet) the report compares live to it, so the
+    impact of a change can be read before making it; `a` then defaults to =live."""
     from cfg.impact.overview import format_impact, overview
 
-    data = overview(engine, record, a=a, b=b, use_llm=use_llm, provider=provider, model=model, against=against)
+    if proposed is not None and a == "=HEAD":
+        a = "=live"
+    data = overview(engine, record, a=a, b=b, use_llm=use_llm, provider=provider, model=model, against=against,
+                    proposed=proposed)
     data["text"] = format_impact(data)
     return data, EXIT_OK
 
@@ -873,6 +1034,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             all_records=bool(payload.get("all_records") or payload.get("all")),
             message=str(payload.get("message") or "initial import"),
             allow_secret=bool(payload.get("allow_secret")),
+            dry_run=bool(payload.get("dry_run")),
         )
     if name == "export":
         return export_records(engine, _blank_to_none(payload.get("record")))
@@ -893,6 +1055,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
                 allow_type_change=bool(payload.get("allow_type_change")),
                 branch=_blank_to_none(payload.get("branch")),
                 dry_run=bool(payload.get("dry_run")),
+                allow_remove_fields=bool(payload.get("allow_remove_fields", True)),
             )
         return commit(
             engine,
@@ -904,6 +1067,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             allow_type_change=bool(payload.get("allow_type_change")),
             branch=_blank_to_none(payload.get("branch")),
             dry_run=bool(payload.get("dry_run")),
+            allow_remove_fields=bool(payload.get("allow_remove_fields", True)),
         )
     if name == "set":
         return set_fields(
@@ -924,6 +1088,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             allow_type_change=bool(payload.get("allow_type_change")),
             branch=_blank_to_none(payload.get("branch")),
             dry_run=bool(payload.get("dry_run")),
+            allow_remove_fields=bool(payload.get("allow_remove_fields", True)),
         )
     if name == "add":
         return add(
@@ -972,6 +1137,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             all_records=bool(payload.get("all_records") or payload.get("all")),
             message=str(payload.get("message") or "adopt drift"),
             allow_secret=bool(payload.get("allow_secret")),
+            dry_run=bool(payload.get("dry_run")),
         )
     if name == "restore":
         return restore(
@@ -982,9 +1148,10 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             tag=_blank_to_none(payload.get("tag")),
             dry_run=bool(payload.get("dry_run")),
             message=str(payload.get("message") or "restore"),
+            discard_drift=bool(payload.get("discard_drift")),
         )
     if name == "tag":
-        return tag(engine, _required(payload, "name"))
+        return tag(engine, _required(payload, "name"), force=bool(payload.get("force")))
     if name == "branch_list":
         return branch_list(engine)
     if name == "branch_create":
@@ -1027,6 +1194,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             provider=_blank_to_none(payload.get("provider")),
             model=_blank_to_none(payload.get("model")),
             against=_as_record_list(payload.get("against")),
+            proposed=_doc(payload["doc"]) if payload.get("doc") is not None else None,
         )
     raise ValueError(f"unknown action: {name}")
 
@@ -1059,12 +1227,19 @@ def parse_record(raw: str | None) -> RecordRef:
 
 
 def parse_when(raw: str) -> datetime:
+    """A point in time for `restore --as-of`: an ISO date (its end of day), an ISO date-time,
+    or a relative `7d` / `12h` / `30m` ago."""
     value = raw.strip()
+    if (ago := _relative(value)) is not None:
+        return ago
     date_only = len(value) == 10 and value[4] == "-" and value[7] == "-"
-    if date_only:
-        dt = datetime.combine(datetime.fromisoformat(value).date(), time.max)
-    else:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    try:
+        if date_only:
+            dt = datetime.combine(datetime.fromisoformat(value).date(), time.max)
+        else:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"as_of={raw!r} is not a time: use {_TIME_FORMS}") from None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
@@ -1094,7 +1269,8 @@ def to_json(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [to_json(v) for v in value]
     if isinstance(value, datetime):
-        return value.isoformat()
+        # stores hand back naive UTC (Mongo) and aware datetimes; always print the offset
+        return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
     try:
         json.dumps(value)
         return value
@@ -1112,7 +1288,7 @@ def plain_init(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def restore_exit_code(result: dict[str, Any]) -> int:
-    if result.get("state") == "blocked":
+    if result.get("state") in {"blocked", "changed_outside_cfgit"}:
         return EXIT_DIRTY
     if result.get("state") == "partial":
         return EXIT_STORAGE
@@ -1164,7 +1340,10 @@ def _doc(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
         return value
     if isinstance(value, str):
-        data = json.loads(value)
+        try:
+            data = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"doc_json is not valid JSON ({exc})") from None
         if isinstance(data, dict):
             return data
     raise ValueError("doc must be a JSON object")
@@ -1184,21 +1363,40 @@ def _blank_to_none(value: Any) -> str | None:
     return text or None
 
 
-def _error(status: str, code: int, exc: Exception, *, record: str | None = None) -> dict[str, Any]:
-    env = {"status": status, "code": code, "message": str(exc), "data": None}
+# refusals raised as exceptions still get a machine-readable `state` agents can branch on
+_ERROR_STATES = {
+    "TypeChangeBlocked": "type_change_blocked",
+    "ValidationFailed": "validation_failed",
+    "SecretBlocked": "secret_blocked",
+    "NoSuchConfig": "not_found",
+    "PermissionDenied": "forbidden",
+    "IdentityError": "identity_required",
+    "StaleHead": "changed_outside_cfgit",
+    "StaleLive": "changed_outside_cfgit",
+    "CommitOutcomeUnknown": "commit_unknown",
+    "AtomicityUnavailable": "atomicity_unavailable",
+}
+
+
+def _error(status: str, code: int, exc: Exception, *, record: str | None = None,
+           env_name: str | None = None) -> dict[str, Any]:
+    # KeyError's str() is its repr ("'unknown collection: x'"); show the plain message
+    text = str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
+    env = {"status": status, "code": code, "message": text, "data": None}
     nxt = remedy.next_for(
         status=status,
         code=code,
         error_class=exc.__class__.__name__,
         record=record,
-        message=str(exc),
+        message=text,
+        env=env_name,
     )
-    env["state"] = None
+    env["state"] = _ERROR_STATES.get(exc.__class__.__name__)
     env["next"] = nxt.to_json() if nxt else None
     return env
 
 
-def _attach_next(env: dict[str, Any], *, record: str | None) -> None:
+def _attach_next(env: dict[str, Any], *, record: str | None, env_name: str | None = None) -> None:
     """Additively attach a top-level `state` echo and a `next` remedy to a success/dirty
     envelope. Both may be None. The record for `{record}` substitution is taken from the
     result payload when present, else the caller's hint."""
@@ -1216,7 +1414,9 @@ def _attach_next(env: dict[str, Any], *, record: str | None) -> None:
                 payload_record = _record_from(item) or record
                 break
     env["state"] = state
-    nxt = remedy.next_for(status=env.get("status"), code=env.get("code"), state=state, record=payload_record)
+    source = data.get("from") if isinstance(data, dict) and isinstance(data.get("from"), dict) else {}
+    nxt = remedy.next_for(status=env.get("status"), code=env.get("code"), state=state, record=payload_record,
+                          env=env_name, from_env=source.get("env"))
     env["next"] = nxt.to_json() if nxt else None
 
 

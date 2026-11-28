@@ -67,7 +67,7 @@ def test_mcp_branch_and_pr_tools_forward_payloads(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(server, "_call", fake_call)
 
     server.cfg_branch_create("router-test", from_branch="main", message="draft", config_file=".cfg.toml")
-    server.cfg_commit("demo:alpha", '{"id":"alpha","value":2}', "draft change", branch="router-test")
+    server.cfg_commit("demo:alpha", '{"id":"alpha","value":2}', "draft change", None, branch="router-test")
     server.cfg_pr_create(head="router-test", message="review draft")
     server.cfg_pr_merge(id="pr_abc", message="merge draft")
 

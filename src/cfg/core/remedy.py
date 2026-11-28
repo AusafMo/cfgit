@@ -25,20 +25,102 @@ class Next:
     commands: tuple[str, ...] = ()
     docs: str | None = None
 
-    def substitute(self, record: str | None) -> "Next":
+    def substitute(self, record: str | None, *, env: str | None = None, from_env: str | None = None) -> "Next":
+        """Fill `{record}` / `{from_env}`, and name `env` on every cfg command that does not
+        pick its own, so a remedy runs where the problem is (e.g. prod after a promote)."""
         token = record or "<collection:id>"
-        return Next(
-            why=self.why,
-            remedy=self.remedy,
-            commands=tuple(cmd.replace("{record}", token) for cmd in self.commands),
-            docs=self.docs,
-        )
+        commands = []
+        for cmd in self.commands:
+            cmd = cmd.replace("{record}", token).replace("{from_env}", from_env or "<from-env>")
+            if env and cmd.startswith("cfg ") and "--env" not in cmd:
+                cmd = f"cfg --env {env} {cmd[4:]}"
+            # zsh expands a bare `=word`, so refs are quoted to paste into any shell
+            cmd = " ".join(f"'{tok}'" if tok.startswith("=") else tok for tok in cmd.split(" "))
+            commands.append(cmd)
+        return Next(why=self.why, remedy=self.remedy, commands=tuple(commands), docs=self.docs)
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"why": self.why, "remedy": self.remedy, "commands": list(self.commands)}
+        actions = [a for a in (as_tool_call(cmd) for cmd in self.commands) if a is not None]
+        if actions:
+            out["actions"] = actions  # the same commands as MCP tool calls
         if self.docs:
             out["docs"] = self.docs
         return out
+
+
+# positional arguments of each verb, in order (what `cfg <verb> a b c` means as tool params)
+_POSITIONAL = {
+    "diff": ("record", "a", "b"),
+    "impact": ("record", "a", "b"),
+    "show": ("record", "ref"),
+    "restore": ("record", "ref"),
+    "adopt": ("record",),
+    "log": ("record",),
+    "status": ("record",),
+    "doctor": ("record",),
+    "export": ("record",),
+    "import": ("record",),
+    "rm": ("record",),
+    "add": ("record",),
+    "set": ("record",),
+    "tag": ("name",),
+}
+_FLAG_PARAMS = {"-m": "message", "--message": "message", "--limit": "limit", "-n": "limit",
+                "--ref": "ref", "--since": "since"}
+_BOOL_FLAGS = {"--discard-drift": "discard_drift", "--force": "force", "--dry-run": "dry_run",
+               "--all": "all_records", "--allow-type-change": "allow_type_change"}
+
+
+def as_tool_call(command: str) -> dict[str, Any] | None:
+    """`cfg --env prod restore x:y =HEAD --discard-drift -m 'why'` ->
+    {"tool": "cfg_restore", "args": {"env": "prod", "record": "x:y", "ref": "=HEAD",
+    "discard_drift": True, "message": "why"}}. None when the command has a placeholder
+    (`<...>`) or a verb/flag with no MCP equivalent, so an action is always runnable as is."""
+    import shlex
+
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return None
+    if not tokens or tokens[0] != "cfg" or any("<" in t and ">" in t for t in tokens):
+        return None
+    args: dict[str, Any] = {}
+    rest = tokens[1:]
+    while rest and rest[0] == "--env" and len(rest) > 1:
+        args["env"] = rest[1]
+        rest = rest[2:]
+    if not rest or rest[0] not in _POSITIONAL:
+        return None
+    verb, rest = rest[0], rest[1:]
+    positional: list[str] = []
+    i = 0
+    while i < len(rest):
+        token = rest[i]
+        if token in _BOOL_FLAGS:
+            args[_BOOL_FLAGS[token]] = True
+        elif token in _FLAG_PARAMS and i + 1 < len(rest):
+            value: Any = rest[i + 1]
+            args[_FLAG_PARAMS[token]] = int(value) if _FLAG_PARAMS[token] == "limit" and value.isdigit() else value
+            i += 1
+        elif token.startswith("-"):
+            return None  # a CLI-only flag (e.g. doctor --status): no faithful tool call
+        else:
+            positional.append(token)
+        i += 1
+    names = _POSITIONAL[verb]
+    if len(positional) > len(names):
+        return None
+    args.update(zip(names, positional))
+    action: dict[str, Any] = {"tool": f"cfg_{verb}", "args": args}
+    if verb in _WRITE_VERBS:
+        # a remedy that writes is a suggestion: preview it (dry_run) and confirm with the user,
+        # above all in a production env, before running it
+        action["writes"] = True
+    return action
+
+
+_WRITE_VERBS = {"adopt", "restore", "import", "rm", "add", "set", "tag"}
 
 
 # --- terminal states (a commit/adopt/restore returned this in `data["state"]`) -------------
@@ -51,11 +133,11 @@ class Next:
 _STATE_REMEDIES: dict[str, Next] = {
     "changed_outside_cfgit": Next(
         why="The live record differs from what cfgit last recorded — something wrote it outside cfgit.",
-        remedy="Look at the drift, then fold it into history (adopt) or throw it away (restore), then retry.",
+        remedy="Look at the drift, then fold it into history (adopt) or throw it away (restore with --discard-drift / discard_drift=true; the discarded doc is kept in history meta), then retry.",
         commands=(
             "cfg diff {record} =HEAD =live",
             "cfg adopt {record} -m 'adopt out-of-band change'",
-            "cfg restore {record} =HEAD -m 'discard drift'",
+            "cfg restore {record} =HEAD --discard-drift -m 'discard drift'",
         ),
         docs="SKILL.md#reconcile-drift",
     ),
@@ -66,8 +148,8 @@ _STATE_REMEDIES: dict[str, Next] = {
     ),
     "blocked": Next(
         why="A batch was refused before any write: at least one target drifted, is missing, or tripped the secret policy. Nothing was applied.",
-        remedy="Inspect the `failed` list, adopt drift / fix missing targets, then rerun the same command.",
-        commands=("cfg status", "cfg adopt {record} -m 'adopt drift before batch'"),
+        remedy="Inspect the `blocked` (or `failed`) list. For each drifted record either keep the change (adopt) or discard it (restore =HEAD --discard-drift), fix missing targets, then rerun the same command.",
+        commands=("cfg status", "cfg diff {record} =HEAD =live", "cfg adopt {record} -m 'adopt drift before batch'", "cfg restore {record} =HEAD --discard-drift -m 'discard drift before batch'"),
         docs="SKILL.md#reconcile-drift",
     ),
     "partial": Next(
@@ -82,12 +164,12 @@ _STATE_REMEDIES: dict[str, Next] = {
     ),
     "stale_base": Next(
         why="Another write landed on this record after your change was computed from it, so applying yours would have undone theirs. Nothing was written.",
-        remedy="Rerun the same command; it recomputes from the current version.",
-        commands=("cfg log {record} -n 3",),
+        remedy="cfg set / edit / promote: rerun the same command; it recomputes from the current version. A full-document commit: re-read the record (cfg show {record} =live), re-apply your edit to that doc, and commit again with its oid as expected_live_oid.",
+        commands=("cfg log {record} --limit 3", "cfg show {record} =live"),
     ),
     "blocked_by_references": Next(
         why="Other records mention this id, so deleting it could leave them pointing at nothing. Nothing was deleted.",
-        remedy="Update the records listed under impact.affected_records first, or rerun with --force if the references are stale.",
+        remedy="Update the records (and code) listed under impact.affected_records first, or rerun with --force (force=true) if the references are stale.",
         commands=("cfg impact {record}",),
     ),
     "new": Next(
@@ -101,15 +183,25 @@ _STATE_REMEDIES: dict[str, Next] = {
         commands=("cfg log {record}",),
     ),
     "stale": Next(
-        why="The branch moved after this PR was created, so the merge base is out of date.",
-        remedy="Recreate the PR from the current branch tip, or rebase the branch, then merge.",
-        commands=(),
+        why="This PR no longer matches what it would change: main moved after the record was committed on the branch (often because drift was adopted), or the branch got new commits after the PR was opened. Nothing was merged.",
+        remedy="Re-apply the change on top of current main: read the record from main (show =live), commit your edited doc to the branch again, then open a new PR (close this one) and merge that.",
+        commands=("cfg show {record} =live", "cfg pr list"),
         docs="SKILL.md",
     ),
     "would_commit": Next(
         why="Dry run: this is the field-level delta cfgit would write. Nothing was written.",
-        remedy="Rerun without --dry-run to apply.",
-        commands=("cfg commit {record} --from <file> -m '<why>'",),
+        remedy="Rerun the same command without --dry-run (dry_run=false) to apply.",
+        commands=(),
+    ),
+    "fields_removed": Next(
+        why="Commit replaces the whole document, and this one leaves out fields live has, so they would be deleted. Nothing was written.",
+        remedy="Send the full document (show =live, edit, commit), use set for a partial edit, or pass allow_remove_fields=true if deleting those fields is intended.",
+        commands=("cfg show {record} =live",),
+    ),
+    "source_drifted": Next(
+        why="The source record was changed outside cfgit, so its live doc is not a recorded version. Promoting it would ship an unreviewed change. Nothing was written.",
+        remedy="Adopt the change in the source env first (then promote), or promote a recorded version with --ref @<seq> / =HEAD.",
+        commands=("cfg --env {from_env} diff {record} =HEAD =live", "cfg --env {from_env} adopt {record} -m 'adopt before promote'"),
     ),
     "dry_run": Next(
         why="Dry run: this is what would change. Nothing was written.",
@@ -146,6 +238,11 @@ _ERROR_REMEDIES: dict[str, Next] = {
         commands=("cfg doctor --status",),
         docs="ADAPTERS.md",
     ),
+    "CommitOutcomeUnknown": Next(
+        why="The database lost the commit acknowledgement and cfgit could not read back whether the write landed (the connection or the store went away mid-commit).",
+        remedy="Check history for the record: if the seq in data.records is there, the write landed; if not, nothing changed and the same command is safe to rerun (a blind rerun of a write that did land is refused as changed_outside_cfgit, never applied twice).",
+        commands=("cfg log {record} --limit 3", "cfg status {record}"),
+    ),
     "NoSuchConfig": Next(
         why="cfgit needed a live record (or a valid ref) and could not find one.",
         remedy="Check the collection/id and --env; for a bad ref, list history to find a valid seq or tag.",
@@ -159,8 +256,8 @@ _ERROR_REMEDIES: dict[str, Next] = {
     ),
     "TypeChangeBlocked": Next(
         why="The write would replace a live datetime/decimal/ObjectId with another type (usually an ISO string from a JSON round-trip). Hashes treat them as equal, so the change would be invisible.",
-        remedy='Send those values as Extended JSON ({"$date": "..."}, which `cfg export` and `cfg edit` emit), or rerun with --allow-type-change if the type change is intended.',
-        commands=("cfg export {record}",),
+        remedy='Send those values as Extended JSON ({"$date": "..."}, {"$numberDecimal": "..."}, {"$oid": "..."}); `cfg show <record> =live` returns the doc in that form. Rerun with --allow-type-change only if the type change is intended.',
+        commands=("cfg show {record} =live",),
         docs="USAGE.md",
     ),
     "ValidationFailed": Next(
@@ -260,6 +357,8 @@ def next_for(
     error_class: str | None = None,
     record: str | None = None,
     message: str | None = None,
+    env: str | None = None,
+    from_env: str | None = None,
 ) -> Next | None:
     """Resolve the remedy for an outcome, with `{record}` substituted. Returns None when the
     outcome needs no guidance (clean success, or an unknown state)."""
@@ -270,7 +369,7 @@ def next_for(
         nxt = _STATE_REMEDIES.get(state)
     if nxt is None:
         return None
-    return nxt.substitute(record)
+    return nxt.substitute(record, env=env, from_env=from_env)
 
 
 def render_text(nxt: Next) -> str:

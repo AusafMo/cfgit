@@ -48,7 +48,7 @@ def test_every_write_emits_one_event_with_paths_only() -> None:
     actions.set_fields(engine, "demo:flag", [("mode", "on")], message="on")
     engine.add(RecordRef("demo", "new"), {"mode": "on"}, message="add")
     engine.rm(RecordRef("demo", "new"), message="rm")
-    engine.restore(REF, "@1", message="restore")
+    engine.restore(REF, "@2", message="restore")  # @2 differs from HEAD; restoring HEAD's content is a no-op
     assert [e["op"] for e in sent] == ["commit", "commit", "add", "delete", "restore"]
     first = sent[0]
     assert first["env"] == "dev" and first["author"] == "dev@example.com" and first["message"] == "off"

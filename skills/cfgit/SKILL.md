@@ -11,7 +11,7 @@ Use cfgit as the safety layer around a live datastore. The app still reads and w
 
 - Never write through a raw database client when a `cfg` operation can do the mutation.
 - Never use cross-project Mongo URIs for writes. Remote managed Mongo writes are forbidden unless the user explicitly grants a per-turn exception and asks for that exact target.
-- Treat `changed_outside_cfgit` as the central state. Do not commit over it. Run `cfg diff`, explain what changed, then `cfg adopt` if the user wants to fold that live state into history.
+- Treat `changed_outside_cfgit` as the central state. Do not commit over it. Run `cfg diff`, explain what changed, then ask: keep it (`cfg adopt`) or throw it away (`cfg restore <record> =HEAD --discard-drift`, which keeps the discarded doc in history meta).
 - If `[branches] enabled = true`, draft risky changes on a non-main branch and open a cfgit PR. Branch commits and PR creation do not mutate runtime; `cfg pr merge` is the only branch command that does.
 - At the start of a cfgit session, call `cfg_check_update` (or `cfg check-update --json`). If `data.update_available` is true and `data.snoozed` is false, tell the user the new version, show `data.notes` (what's new), and offer to upgrade (`pip install -U cfgit`) or snooze — call `cfg_check_update` with `snooze_days=30` if they want to be reminded later. NEVER upgrade for them. It is best-effort and silent when there is nothing to say; skip if `data.disabled` (they set `CFGIT_NO_UPDATE_CHECK`).
 - Prefer `--json` for agent parsing. Output is otherwise human-on-a-TTY / JSON-when-piped; `CFG_OUTPUT=json|human|auto` overrides. To avoid repeating flags, `CFG_ENV`, `CFG_CONFIG`, and `CFG_AUTHOR` set session defaults, and cfgit discovers `.cfg.toml` by walking up from the cwd.
@@ -56,7 +56,7 @@ When the user has a datastore but no `.cfg.toml` yet, help them go from zero to 
    - `cfg diff <record> =HEAD =live --json`
    - `cfg log <record> --json`
    - Use MCP `cfg_recent_history` when you need the latest cfgit commits across all configured records before choosing a record.
-   - `cfg impact <record> =HEAD =live --json`
+   - `cfg impact <record> =HEAD =live --json` (drift), or `cfg impact <record> --from <proposed.json> --json` for a change you have not made yet
    - Scoped LLM review, when explicitly needed: `cfg impact <record> =HEAD =live --against <related-record> --llm --json`
    - If history lookup reports an env mismatch, re-run against the stamped env before making changes.
 
@@ -75,9 +75,12 @@ When the user has a datastore but no `.cfg.toml` yet, help them go from zero to 
    - For a large or scripted change, write the full target document to a temp JSON file.
    - Run `cfg commit <record> --from <file> -m "<message>" --json`.
    - Preview any commit before writing with `cfg commit <record> --from <file> --dry-run --json`
-     (returns `would_commit` with the delta, or `changed_outside_cfgit`/`noop`; writes nothing).
-   - Every outcome now carries a top-level `next` block (why + remedy + copy-paste `commands`);
-     on a refusal, follow `next.commands` rather than guessing.
+     (returns `would_commit` with the delta and `impact`, or `changed_outside_cfgit`/`noop`; writes nothing).
+   - A commit replaces the WHOLE document. Start from the live doc (`cfg show <record> =live --json`, Extended JSON), edit it, and commit it; never send a partial doc to commit (use `cfg set`).
+   - Every outcome carries a top-level `next` block (why + remedy + `commands`, and over MCP ready
+     `actions`). Use it instead of guessing, but an action marked `writes: true` (adopt, restore,
+     ...) is a suggestion: preview it and confirm with the user before running it, above all in
+     production.
    - For a coupled multi-record change, write a batch JSON file and run `cfg commit --bulk-from <file> -m "<message>" --json`. The batch file can be `[{"record":"collection:id","doc":{...}}]` or `{"collection:id": {...}}`. Preview a collection-scale batch first with `cfg commit --bulk-from <file> --dry-run --json` — it reports each record's `would_commit`/`noop`/`changed_outside_cfgit` and writes nothing.
    - Before a risky bulk change, snapshot the current live docs with `cfg export --out backup.json --json` (a portable, re-importable artifact stamped with head seq/oid). If export prints a size warning, the config may be pointed at a data-plane collection (events/content/jobs) cfgit is not built to version — flag it. To roll back, `cfg import --from backup.json -m "<message>" --json` writes them back through the drift-guarded path (preview with `--dry-run`). If it returns `partial` with `cancelled: true` (the user interrupted), already-applied records are durable and rerunning the same command resumes. For an in-tool rollback with no file, use `cfg tag` + `cfg restore --tag` instead.
    - For a draft branch, use `cfg --branch <branch> commit <record> --from <file> -m "<message>" --json` or `cfg --branch <branch> commit --bulk-from <file> -m "<message>" --json`. This writes cfgit refs only; runtime is unchanged.
@@ -89,11 +92,14 @@ When the user has a datastore but no `.cfg.toml` yet, help them go from zero to 
 
 4. Reconcile drift.
    - `cfg diff <record> =HEAD =live --json`
-   - `cfg adopt <record> -m "<message>" --json`
+   - Keep it: `cfg adopt <record> -m "<message>" --json`
+   - Throw it away: `cfg restore <record> =HEAD --discard-drift -m "<message>" --json` (preview with `--dry-run`; the discarded doc is kept in the history entry's `meta.discarded_drift`)
    - If `cfg doctor --status` reports a high drift ratio (many records `changed_outside_cfgit`), baseline the whole collection once with `cfg adopt --all -m "<message>" --json` so later edits and restore work without a per-record adopt.
 
 5. Restore.
-   - Single record: `cfg restore <record> <ref> -m "<message>" --json`
+   - Single record: `cfg restore <record> <ref> --dry-run -m "<message>" --json` (shows the field changes), then without `--dry-run`
+   - A system restore never deletes: records created after the tag/as-of point are reported (`not_in_tag` / `did_not_exist`) and stay live.
+   - Tags are rollback points: `cfg tag <name>` refuses a name that already exists unless `--force`.
    - System preview: `cfg restore --as-of YYYY-MM-DD --dry-run -m "<message>" --json`
    - System apply only when the author is allowed: `cfg restore --as-of YYYY-MM-DD -m "<message>" --json`
 
@@ -107,43 +113,57 @@ When the user has a datastore but no `.cfg.toml` yet, help them go from zero to 
 
 ## MCP Tools
 
-If the cfgit MCP server is available, prefer its tools over shelling out:
+If the cfgit MCP server is available, prefer its tools over shelling out. The server sends
+instructions on connect; the essentials:
 
-- `cfg_status`
-- `cfg_doctor`
-- `cfg_diff`
-- `cfg_impact` (includes `code_references` file:line hits when the collection sets `code_refs`)
-- `cfg_commit`
-- `cfg_bulk_commit`
-- `cfg_set` for a few scalar field edits (routes through the drift-guarded commit path)
-- `cfg_add` to create a record (insert + version 1 in one transaction)
-- `cfg_promote` to copy a record (or a tag) from one env to another through the target env's rules; always `dry_run` first and show the diff
-- `cfg_rm` to delete a record (tombstone in history; refuses while other records reference it unless `force`)
-- `cfg_export`
-- `cfg_import` (pass `from_export` to restore a snapshot; `dry_run` to preview)
-- `cfg_branch_list`
-- `cfg_branch_create`
-- `cfg_branch_delete`
-- `cfg_branch_diff`
-- `cfg_branch_log`
-- `cfg_pr_create`
-- `cfg_pr_list`
-- `cfg_pr_show`
-- `cfg_pr_close`
-- `cfg_pr_merge`
-- `cfg_recent_history`
-- `cfg_log` (entries include `changes`, the fields that changed; pass `since` to bound it)
-- `cfg_show`
-- `cfg_adopt`
-- `cfg_restore`
-- `cfg_tag`
-- `cfg_fsck`
-- `cfg_whoami`
-- `cfg_init`
-- `cfg_identity_hash` for setup only. Prefer the local CLI for real tokens because MCP clients may log tool inputs.
-- `cfg_check_update` — check PyPI for a newer cfgit; pass `snooze_days` to snooze. Never upgrades.
+- Records are `collection:id`. Refs: `=live`, `=HEAD`, `@<seq>`, `tag:<name>`, oid prefix.
+  `env` defaults to `dev`: pass it explicitly for anything else, and get the user's go
+  before writing to production.
+- Write tools take a `message` (required on commit/bulk/set/add/rm/promote); always give a
+  real reason. Unknown arguments are rejected (not ignored). The server is pinned to the
+  `.cfg.toml` it started with: leave `config_file` unset.
+- Partial edit: `cfg_set` (dotted paths; `field+=`/`field-=` for arrays, a list value
+  applies per element). It recomputes from live atomically.
+- Whole-document edit: `cfg_show(ref="=live")` → edit `data.doc` → `cfg_commit(doc_json,
+  expected_live_oid=data.oid)`. `cfg_commit` replaces the record; a doc that drops fields
+  is refused (`fields_removed`) unless `allow_remove_fields=true`. Keep Extended JSON
+  values as they came from `cfg_show`.
+- Preview everything first: `dry_run=true` on `cfg_set`, `cfg_commit`, `cfg_bulk_commit`,
+  `cfg_import`, `cfg_promote`, `cfg_rm`, `cfg_restore`, `cfg_adopt`. Previews include
+  `impact` (referencing records and code). `cfg_impact(record, doc_json=<proposed doc>)`
+  gives the full impact report for a change before you make it. Read `warnings` (e.g. a
+  date sent as a plain string). `cfg_rm` previews return `blocked_by_references` when
+  something still points at the record; show it and ask before `force=true`.
+- Drift: `cfg_adopt` keeps it, `cfg_restore(record, ref="=HEAD", discard_drift=true)`
+  discards it.
+- `cfg_promote` with the default `ref="=live"` refuses a drifted source
+  (`source_drifted`); adopt it in the source env or promote `@<seq>`.
+- Branch on the envelope's `status` and `state`, not on MCP errors. On a refusal, `next.actions`
+  are ready tool calls (with the right `env`); `next.commands` are the CLI spelling. Actions marked
+  `writes: true` need a dry run and the user's go first. A result with `warnings` about a
+  `needs_approval` env means: stop and confirm with the user before writing there again.
+- A PR merge refused for drift: discarding the drift keeps the PR mergeable; adopting it makes the
+  PR stale (then re-commit the change on the branch from current main and open a new PR). `stale_base`: re-read and redo the edit (`cfg_set`: just
+  rerun). `commit_unknown`: check `cfg_log` for the `seq` in `data.records` before retrying.
 
-Every MCP tool returns the same envelope: `status`, `code`, `message`, `data`, plus top-level `state` and `next`. `state` echoes the outcome's terminal state (e.g. `changed_outside_cfgit`, `noop`, `blocked`, `would_commit`); `next` is a self-teaching remedy `{why, remedy, commands}` when the outcome needs one, else null. Branch on `state` and follow `next.commands` on a refusal instead of guessing.
-For MCP bulk commits, pass `items` as structured JSON (`[{record, doc}]`) when the client supports it; use a JSON string only when the client cannot send nested objects cleanly.
-For MCP PR merges, `cfg_pr_merge` has the same semantics as `cfg pr merge`: it is the only branch/PR mutation path, multi-record merges are batch-atomic when supported, and `atomicity_unavailable` means no runtime records were changed.
-For MCP history/env mismatches, branch on `status="error"` and `code=6`; surface the `message` to the user and do not continue mutation.
+Tools:
+
+- Look: `cfg_whoami`, `cfg_status`, `cfg_doctor`, `cfg_diff`, `cfg_impact` (stored refs;
+  includes `code_references` file:line hits when the collection sets `code_refs`),
+  `cfg_show`, `cfg_log` (entries include `changes`; `since` bounds it),
+  `cfg_recent_history`, `cfg_export`, `cfg_fsck`
+- Write: `cfg_set`, `cfg_commit`, `cfg_bulk_commit`, `cfg_add` (insert + version 1),
+  `cfg_rm` (tombstone; refuses while referenced unless `force`), `cfg_adopt`,
+  `cfg_restore`, `cfg_promote` (through the target env's rules; prod needs the user's go),
+  `cfg_import` (`from_export` restores a snapshot), `cfg_tag`, `cfg_init`
+- Branches/PRs: `cfg_branch_list`, `cfg_branch_create`, `cfg_branch_delete`,
+  `cfg_branch_diff` (`range="main..<branch>"`), `cfg_branch_log`, `cfg_pr_create`,
+  `cfg_pr_list`, `cfg_pr_show`, `cfg_pr_close`, `cfg_pr_merge` (the only one that changes
+  runtime; batch-atomic, `atomicity_unavailable` means nothing changed)
+- Setup: `cfg_identity_hash` (prefer the local CLI for real tokens: MCP clients may log
+  tool inputs), `cfg_check_update` (never upgrades; `snooze_days` to snooze)
+
+For MCP bulk commits, pass `items` as structured JSON (`[{record, doc}]`) when the client
+supports it; use a JSON string only when the client cannot send nested objects cleanly.
+For history/env mismatches (`status="error"`, `code=6`), surface the `message` to the user
+and do not continue mutating.

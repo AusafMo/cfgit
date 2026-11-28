@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, is_dataclass
-from datetime import datetime, time, timezone
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import sys
 from typing import Any
 
-from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfig, StaleHead, StaleLive
+from cfg.adapters.base import (
+    AmbiguousConfig,
+    AtomicityUnavailable,
+    CommitOutcomeUnknown,
+    NoSuchConfig,
+    StaleHead,
+    StaleLive,
+)
 from cfg.core.authz import PermissionDenied, permission_role
 from cfg.core.codec import encode_extended_json
 from cfg.core.config import ProjectConfig, load_config
@@ -97,7 +104,9 @@ def main(argv: list[str] | None = None) -> int:
         engine.skip_validation = bool(getattr(args, "no_validate", False))
         _warn_open_mode(engine, args)
         result, code = _dispatch(engine, args)
-        _emit(result, json_mode=args.json, record=getattr(args, "record", None))
+        # a promote runs against --to: its remedies (e.g. drift in prod) must name that env
+        _emit(result, json_mode=args.json, record=getattr(args, "record", None),
+              env=args.to_env if args.cmd == "promote" else None)
         _maybe_update_nudge(args)
         return code
     except AmbiguousConfig as exc:
@@ -114,6 +123,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_FORBIDDEN
     except AtomicityUnavailable as exc:
         _emit_error("atomicity_unavailable", str(exc), args, exc=exc)
+        return EXIT_STORAGE
+    except CommitOutcomeUnknown as exc:
+        _emit_error("commit_unknown", str(exc), args, exc=exc)
         return EXIT_STORAGE
     except NoSuchConfig as exc:
         _emit_error("not_found", str(exc), args, exc=exc)
@@ -177,7 +189,7 @@ def _parser() -> argparse.ArgumentParser:
     p_import.add_argument("--allow-secret", action="store_true")
     p_import.add_argument("--allow-type-change", action="store_true",
                         help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
-    p_import.add_argument("--dry-run", action="store_true", help="with --from: preview the bulk write without applying")
+    p_import.add_argument("--dry-run", action="store_true", help="preview what would be imported (or, with --from, the bulk write) without writing")
     p_import.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_export = sub.add_parser("export", help="dump live documents to a portable, re-importable JSON snapshot")
@@ -203,6 +215,7 @@ def _parser() -> argparse.ArgumentParser:
     p_impact.add_argument("record")
     p_impact.add_argument("a", nargs="?", default="=HEAD")
     p_impact.add_argument("b", nargs="?", default="=live")
+    p_impact.add_argument("--from", dest="from_file", help="a proposed document (JSON file): impact before writing it")
     p_impact.add_argument("--llm", action="store_true")
     p_impact.add_argument("--provider")
     p_impact.add_argument("--model")
@@ -294,6 +307,7 @@ def _parser() -> argparse.ArgumentParser:
     p_adopt.add_argument("--all", action="store_true")
     p_adopt.add_argument("-m", "--message", required=True)
     p_adopt.add_argument("--allow-secret", action="store_true")
+    p_adopt.add_argument("--dry-run", action="store_true", help="show each drifted record's change from HEAD to live; write nothing")
 
     p_restore = sub.add_parser("restore")
     p_restore.add_argument("record", nargs="?")
@@ -301,11 +315,14 @@ def _parser() -> argparse.ArgumentParser:
     p_restore.add_argument("--as-of", dest="as_of")
     p_restore.add_argument("--tag", dest="tag")
     p_restore.add_argument("--dry-run", action="store_true")
+    p_restore.add_argument("--discard-drift", action="store_true",
+                           help="single record: overwrite a live doc changed outside cfgit (the discarded doc is kept in history meta)")
     p_restore.add_argument("-m", "--message", required=True)
     p_restore.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_tag = sub.add_parser("tag")
     p_tag.add_argument("name")
+    p_tag.add_argument("--force", action="store_true", help="reuse a tag name that already exists (moves the rollback point)")
 
     sub.add_parser("fsck")
 
@@ -417,6 +434,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             _parse_record(args.record) if args.record else None,
             message=args.message,
             allow_secret=args.allow_secret,
+            dry_run=args.dry_run,
         )
         return result, EXIT_OK
 
@@ -474,6 +492,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             args.record,
             a=args.a,
             b=args.b,
+            proposed=_load_json_any(args.from_file) if args.from_file else None,
             use_llm=args.llm,
             provider=args.provider,
             model=args.model,
@@ -634,9 +653,15 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
         return _log(engine, args.record, limit=args.limit, since=args.since)
 
     if args.cmd == "show":
-        return engine.resolve_ref(_parse_record(args.record), args.ref), EXIT_OK
+        from cfg.interfaces.actions import show
+
+        return show(engine, args.record, args.ref)
 
     if args.cmd == "adopt":
+        if args.dry_run:
+            from cfg.interfaces.actions import adopt as adopt_action
+
+            return adopt_action(engine, args.record, all_records=args.all, message=args.message, dry_run=True)
         if args.all:
             results = []
             for row in engine.status():
@@ -675,16 +700,17 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             result = engine.restore_system_tag(args.tag, message=args.message, dry_run=args.dry_run)
             code = _restore_exit_code(result)
             return result, code
-        if args.dry_run:
-            raise ValueError("--dry-run is only supported with system restore")
         if not args.record or not args.ref:
             raise ValueError("restore needs record and ref, or --as-of/--tag")
-        result = engine.restore(_parse_record(args.record), args.ref, message=args.message)
+        result = engine.restore(_parse_record(args.record), args.ref, message=args.message, dry_run=args.dry_run,
+                                discard_drift=args.discard_drift)
+        if args.dry_run:
+            return result, _restore_exit_code(result)
         code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
         return result, code
 
     if args.cmd == "tag":
-        return engine.tag(args.name), EXIT_OK
+        return engine.tag(args.name, force=args.force), EXIT_OK
 
     if args.cmd == "fsck":
         return {
@@ -846,15 +872,9 @@ def _edit_in_editor(doc: dict[str, Any]) -> dict[str, Any]:
 
 
 def _parse_when(raw: str) -> datetime:
-    value = raw.strip()
-    date_only = len(value) == 10 and value[4] == "-" and value[7] == "-"
-    if date_only:
-        dt = datetime.combine(datetime.fromisoformat(value).date(), time.max)
-    else:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+    from cfg.interfaces.actions import parse_when
+
+    return parse_when(raw)
 
 
 def _format_status_report(r: dict[str, Any]) -> str:
@@ -937,26 +957,26 @@ def _format_doctor(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _emit(value: Any, *, json_mode: bool, record: str | None = None) -> None:
+def _emit(value: Any, *, json_mode: bool, record: str | None = None, env: str | None = None) -> None:
     if json_mode:
         print(json.dumps(_to_json(value), indent=2, sort_keys=True))
         # remedy still goes to stderr so JSON stdout stays a clean parseable stream
-        _emit_result_remedy(value, record)
+        _emit_result_remedy(value, record, env)
         return
     if isinstance(value, list):
         for item in value:
             print(_format_item(item))
-        _emit_result_remedy(value, record)
+        _emit_result_remedy(value, record, env)
         return
     if isinstance(value, dict) and "text" in value and ("changes" in value or "secret_blocks" in value or "reachable" in value):
         print(value["text"])
-        _emit_result_remedy(value, record)
+        _emit_result_remedy(value, record, env)
         return
     print(_format_item(value))
-    _emit_result_remedy(value, record)
+    _emit_result_remedy(value, record, env)
 
 
-def _emit_result_remedy(value: Any, record: str | None = None) -> None:
+def _emit_result_remedy(value: Any, record: str | None = None, env: str | None = None) -> None:
     """After a terminal-state success/dirty result, print the self-teaching remedy to stderr
     (kept off stdout so piped output stays clean)."""
     state = None
@@ -972,7 +992,8 @@ def _emit_result_remedy(value: Any, record: str | None = None) -> None:
                 break
     if not state:
         return
-    nxt = remedy.next_for(state=state, record=rec)
+    source = value.get("from") if isinstance(value, dict) and isinstance(value.get("from"), dict) else {}
+    nxt = remedy.next_for(state=state, record=rec, env=env, from_env=source.get("env"))
     if nxt:
         print(remedy.render_text(nxt), file=sys.stderr)
 
@@ -995,6 +1016,7 @@ def _emit_error(status: str, message: str, args: argparse.Namespace, *, exc: Exc
         error_class=exc.__class__.__name__ if exc else None,
         record=getattr(args, "record", None),
         message=message,
+        env=getattr(args, "to_env", None) if getattr(args, "cmd", None) == "promote" else None,
     )
     if nxt:
         print(remedy.render_text(nxt), file=sys.stderr)
@@ -1020,7 +1042,8 @@ def _to_json(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_to_json(v) for v in value]
     if isinstance(value, datetime):
-        return value.isoformat()
+        # stores hand back naive UTC (Mongo) and aware datetimes; always print the offset
+        return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
     try:
         json.dumps(value)
         return value
@@ -1038,7 +1061,7 @@ def _plain_init(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _restore_exit_code(result: dict[str, Any]) -> int:
-    if result.get("state") == "blocked":
+    if result.get("state") in {"blocked", "changed_outside_cfgit"}:
         return EXIT_DIRTY
     if result.get("state") == "partial":
         return EXIT_STORAGE
