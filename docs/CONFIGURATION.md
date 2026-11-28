@@ -82,6 +82,36 @@ Fields:
 - `ignore_patterns`: top-level glob patterns ignored for hashing.
 - `ignore_paths`: reserved for path-level ignore support.
 - `secret_fields`: dotted paths stripped from stored history.
+- `validate`: optional write-time validator, see below.
+
+### Validation
+
+A collection can reject bad documents before they are written:
+
+```toml
+[[collection]]
+name = "feature_flags"
+id_field = "name"
+validate = { schema = "schemas/feature_flags.json" }   # JSON Schema, path relative to this file
+# or
+validate = { python = "flag_rules:validate" }           # fn(doc) -> list[str] of problems
+```
+
+- It runs on every write path before anything is written: `commit`, `--bulk-from`, `set`,
+  `edit`, `add`, `import --from`, `restore` (single record and system-wide), branch commits and
+  `pr merge`. Any problem refuses the write with `ValidationFailed` and the list of problems;
+  `commit --bulk-from --dry-run` reports each failing row as `validation_failed`.
+- JSON Schema needs `pip install 'cfgit[validate]'` (jsonschema). It sees the doc's JSON view:
+  datetimes as ISO strings (so `"format": "date-time"` works), decimals and ObjectIds as strings.
+  `format` keywords are checked.
+- A Python validator gets the doc exactly as it will be written and returns a list of problem
+  strings (empty or `None` means valid). The config file's folder is on the import path, so a
+  module can sit next to `.cfg.toml`. A validator that raises counts as a failure.
+- Restores validate the version with live `secret_fields` values put back, because that is what
+  the adapter writes.
+- `--no-validate` (CLI) / `no_validate` (MCP) writes anyway for an emergency and records
+  `validation_skipped`, the author, the reason and the problems in history metadata.
+- `cfg doctor` lists live documents that fail their validator under `validation_failures`.
 
 ## Environments
 
