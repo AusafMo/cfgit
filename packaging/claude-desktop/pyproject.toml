@@ -1,6 +1,6 @@
 [project]
 name = "cfgit-claude-desktop"
-version = "0.6.1"
+version = "0.6.2"
 description = "Claude Desktop bundle for the cfgit MCP server"
 requires-python = ">=3.11"
 dependencies = [
