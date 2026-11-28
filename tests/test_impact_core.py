@@ -107,6 +107,17 @@ def test_provider_http_errors_map_to_typed_errors(fake: _FakeProvider, provider:
         assert "(500)" in str(excinfo.value) and "nope" in str(excinfo.value)
 
 
+def test_gemini_invalid_key_400_is_an_auth_error(fake: _FakeProvider) -> None:
+    fake.replies = [(400, {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.",
+                                     "status": "INVALID_ARGUMENT", "details": [{"reason": "API_KEY_INVALID"}]}})]
+    with pytest.raises(ProviderAuthError):
+        ImpactProviderFactory.create_provider("gemini", api_key="bad").complete(MESSAGES)
+    fake.replies = [(400, {"error": {"message": "bad request: contents is empty"}})]
+    with pytest.raises(ProviderError) as excinfo:
+        ImpactProviderFactory.create_provider("gemini", api_key="k").complete(MESSAGES)
+    assert not isinstance(excinfo.value, ProviderAuthError)
+
+
 def test_provider_invalid_json_and_unreachable_host_raise_provider_error(fake: _FakeProvider, monkeypatch) -> None:
     fake.replies = [(200, "not json")]
     with pytest.raises(ProviderError, match="invalid JSON"):
