@@ -83,6 +83,8 @@ Fields:
 - `ignore_paths`: reserved for path-level ignore support.
 - `secret_fields`: dotted paths stripped from stored history.
 - `validate`: optional write-time validator, see below.
+- `promote_ignore`: dotted paths `cfg promote` never copies between envs (endpoints, keys,
+  env-local ids); the target keeps its own values.
 
 ### Validation
 
