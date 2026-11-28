@@ -302,9 +302,17 @@ all runtime records, canonical history/head updates, and PR closure commit
 together or roll back together.
 
 `commit`, `import`, and `adopt` scan the would-be-stored document for secret-like
-field names and values from `[secrets]`. Fields listed in `secret_fields` are
+field names and values from `[secrets]` (name rules apply to string values only, so
+`max_tokens = 4096` is not a secret). Fields listed in `secret_fields` are
 stripped before history. Use `--allow-secret` only for intentional fixtures or
 known false positives; cfgit records the override in history metadata.
+
+Plain JSON has no dates, so documents that travel as files use MongoDB Extended JSON:
+`cfg export` and `cfg edit` write datetimes as `{"$date": "..."}` (and decimals / ObjectIds as
+`$numberDecimal` / `$oid`), and every write path decodes those wrappers at any depth. A write
+that would replace a live datetime, decimal or ObjectId with a different type, typically an ISO
+string, is refused, because the hash treats both as equal and the diff would hide it. Use
+`--allow-type-change` only when that is the intent; it is recorded in history metadata.
 
 Adopt an out-of-band database write:
 
