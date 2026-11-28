@@ -309,6 +309,11 @@ field names and values from `[secrets]` (name rules apply to string values only,
 stripped before history. Use `--allow-secret` only for intentional fixtures or
 known false positives; cfgit records the override in history metadata.
 
+A collection can declare `validate = { schema = "flags.json" }` (JSON Schema) or
+`validate = { python = "module:fn" }`; every write path refuses a document that fails it, and
+`cfg doctor` reports live documents that already do. See
+[CONFIGURATION.md](docs/CONFIGURATION.md#validation).
+
 Plain JSON has no dates, so documents that travel as files use MongoDB Extended JSON:
 `cfg export` and `cfg edit` write datetimes as `{"$date": "..."}` (and decimals / ObjectIds as
 `$numberDecimal` / `$oid`), and every write path decodes those wrappers at any depth. A write

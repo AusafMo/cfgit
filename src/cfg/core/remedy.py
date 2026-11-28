@@ -158,6 +158,12 @@ _ERROR_REMEDIES: dict[str, Next] = {
         commands=("cfg export {record}",),
         docs="USAGE.md",
     ),
+    "ValidationFailed": Next(
+        why="The collection's validator rejected the document, so nothing was written.",
+        remedy="Fix the listed problems in the document and retry; use --no-validate only for an emergency (it is recorded in history).",
+        commands=("cfg doctor {record}",),
+        docs="CONFIGURATION.md",
+    ),
     "BranchingDisabled": Next(
         why="This command needs branching, which is not enabled for this project/env.",
         remedy="Enable branching in .cfg.toml, or run the operation on the main branch.",
