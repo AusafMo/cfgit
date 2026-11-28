@@ -1,13 +1,13 @@
 # Copyright 2026 Mohammad Ausaf. Licensed under the Apache License, Version 2.0.
-"""Factory for cfgit-impact LLM providers."""
+"""Factory for impact narration LLM providers."""
 from __future__ import annotations
 
 from typing import Any
 
-from cfg_impact.providers.base import BaseImpactProvider
-from cfg_impact.providers.claude import ClaudeProvider
-from cfg_impact.providers.gemini import GeminiProvider
-from cfg_impact.providers.openai_provider import OpenAIProvider
+from cfg.impact.providers.base import BaseImpactProvider
+from cfg.impact.providers.claude import ClaudeProvider
+from cfg.impact.providers.gemini import GeminiProvider
+from cfg.impact.providers.openai_provider import OpenAIProvider
 
 
 class ImpactProviderFactory:

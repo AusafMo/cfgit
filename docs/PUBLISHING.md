@@ -4,10 +4,10 @@ cfgit publishes two Python distributions:
 
 - `cfgit`: Git-style history, diff, drift detection, branch/PR review, and
   rollback for live database records without migrating or owning the datastore.
-- `cfgit-impact`: optional plugin for deterministic system-impact summaries and
-  opt-in LLM narration of database record diffs.
-
-Current release version: `0.1.2`.
+- `cfgit-impact`: deprecated since 0.6. Impact analysis is built into `cfgit`; this
+  package only re-exports `cfg.impact` under the old `cfg_impact` names so existing
+  installs and imports keep working. Publish it for the 0.6.x line, then drop the
+  `publish-cfgit-impact` job.
 
 ## One-Time PyPI Setup
 
@@ -49,10 +49,9 @@ python -m twine check dist/*
 ```bash
 python -m venv /tmp/cfgit-publish-smoke
 /tmp/cfgit-publish-smoke/bin/python -m pip install \
-  'dist/cfgit-0.1.2-py3-none-any.whl[mcp]' \
-  plugins/cfg_impact/dist/cfgit_impact-0.1.2-py3-none-any.whl
+  "$(ls dist/cfgit-*.whl)[mcp]" "$(ls plugins/cfg_impact/dist/cfgit_impact-*.whl)"
 /tmp/cfgit-publish-smoke/bin/cfg --help
-/tmp/cfgit-publish-smoke/bin/python -c 'import cfg; import cfg.mcp.server; import cfg_impact; print("imports ok")'
+/tmp/cfgit-publish-smoke/bin/python -c 'import cfg.impact.overview, cfg.mcp.server, cfg_impact; print("imports ok")'
 ```
 
 ## Publish
@@ -63,13 +62,13 @@ release from a tag:
 ```bash
 git checkout main
 git pull origin main
-git tag v0.1.2
-git push origin v0.1.2
-gh release create v0.1.2 --title "v0.1.2" --notes "cfgit 0.1.2 package release."
+git tag vX.Y.Z
+git push origin vX.Y.Z
+gh release create vX.Y.Z --title "vX.Y.Z" --notes-file release-notes.md
 ```
 
 The release triggers `.github/workflows/publish.yml`, which publishes `cfgit`
-first and `cfgit-impact` second.
+first and the `cfgit-impact` shim second.
 
 ## Install
 
@@ -78,5 +77,4 @@ pip install cfgit
 pip install 'cfgit[mongo]'
 pip install 'cfgit[postgres]'
 pip install 'cfgit[mongo,postgres,mcp]'
-pip install cfgit-impact
 ```

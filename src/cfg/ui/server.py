@@ -603,6 +603,7 @@ UI_HTML = r"""<!doctype html>
     .impact .row .k{font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);min-width:96px}
     .cat{font-family:var(--mono);font-size:11px;padding:1px 8px;border-radius:6px;border:1px solid var(--edge2);color:var(--dim)}
     .aff{font-family:var(--mono);font-size:11.5px;color:var(--sky)}
+    .codehit{line-height:1.6;overflow-wrap:anywhere}
     .impact .note{font-size:12px;color:var(--faint);line-height:1.5;border-top:1px solid var(--edge);padding-top:11px}
     .impact .llm{border-top:1px solid var(--edge);padding-top:11px}
     .impact .llm .who{font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);margin-bottom:6px}
@@ -1249,6 +1250,11 @@ async function showImpact(opts){
   const aff=(d.affected_records||[]);
   const affHtml=aff.length?aff.map(a=>`<span class="aff">${esc(typeof a==="string"?a:(a.record_id||JSON.stringify(a)))}</span>`).join(", ")
     :`<span class="off">none found by static scan</span>`;
+  // code_refs scan: where application code reads this record (only when the collection sets code_refs)
+  const code=d.code_references||{};
+  const codeHits=(code.matches||[]).map(m=>`<div class="codehit"><span class="aff">${esc(m.path||m.file)}:${esc(m.line)}</span> <span class="mono off">${esc(m.text)}</span></div>`).join("");
+  const missingRoots=(code.missing_roots||[]).map(r=>`<div class="off">code_refs root not found: <span class="mono">${esc(r)}</span></div>`).join("");
+  const codeHtml=code.checked?`<div class="row"><span class="k">code</span><div>${codeHits||`<span class="off">no code reference found</span>`}${code.truncated?`<div class="off">… more not shown</div>`:""}${missingRoots}</div></div>`:"";
   const llm=d.llm||{};
   let llmHtml;
   if(llm.enabled){
@@ -1286,6 +1292,7 @@ async function showImpact(opts){
       <div class="row"><span class="k">changed</span>${(d.changed_paths||[]).map(p=>`<span class="cat">${esc(p)}</span>`).join(" ")||`<span class="off">—</span>`}</div>
       <div class="row"><span class="k">categories</span>${cats}</div>
       <div class="row"><span class="k">affects</span>${affHtml}</div>
+      ${codeHtml}
       ${(d.declared_links_changed&&d.declared_links_changed.length)?`<div class="row"><span class="k">links changed</span>${d.declared_links_changed.map(l=>`<span class="cat">${esc(typeof l==="string"?l:JSON.stringify(l))}</span>`).join(" ")}</div>`:""}
       ${d.rollback_note?`<div class="note">↩ ${esc(d.rollback_note)}</div>`:""}
       ${llmHtml}

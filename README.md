@@ -75,7 +75,7 @@ cfgit is pre-1.0 software. The current implementation includes:
 - localhost web UI
 - MCP server
 - portable Codex or Claude Code skill
-- optional `cfgit-impact` plugin for deterministic impact summaries and opt-in LLM narration
+- built-in impact analysis (records and code that reference a change) with opt-in LLM narration
 
 The engine is intentionally DB-neutral. Mongo and Postgres are the first two
 adapters to prove the storage seam.
@@ -115,7 +115,6 @@ system, or schema migration tool.
 From PyPI:
 
 - [`cfgit`](https://pypi.org/project/cfgit/)
-- [`cfgit-impact`](https://pypi.org/project/cfgit-impact/) for optional impact narration
 
 ```bash
 pip install 'cfgit[mongo,postgres,mcp]'
@@ -133,19 +132,15 @@ Minimal install for Postgres only:
 pip install 'cfgit[postgres]'
 ```
 
-Optional impact plugin:
-
-```bash
-pip install cfgit-impact
-```
-
-If you use `pipx`, install cfgit first and inject the optional plugin into the
-same isolated environment:
+With `pipx`:
 
 ```bash
 pipx install 'cfgit[mongo,postgres,mcp]'
-pipx inject cfgit cfgit-impact
 ```
+
+Impact analysis and LLM narration are built in (they need no extra packages). The old
+`cfgit-impact` plugin is deprecated; if you have it installed, see
+[docs/UPGRADING.md](docs/UPGRADING.md).
 
 ## Quick start
 
@@ -582,16 +577,16 @@ standardize the config so that database always uses one env name.
 ## Impact summaries
 
 `cfg impact` runs deterministic local analysis by default. It categorizes changed
-paths, finds static references to changed values across configured records, and
-reports a risk level.
+paths, finds static references to changed values across configured records, lists the
+`file:line` places your code reads the record (when the collection sets `code_refs`, see
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md)), and reports a risk level. `cfg rm` runs
+the same reference scan and refuses to delete a record something still points at.
 
-Optional LLM narration lives in the separate `cfgit-impact` plugin. It reads the
-real before/after of the change plus a map of the surrounding records, then
-explains in plain language what the change does, what it ripples into, and how to
-roll it back:
+Opt-in LLM narration (`--llm`) reads the real before/after of the change plus a map of
+the surrounding records, then explains in plain language what the change does, what it
+ripples into, and how to roll it back:
 
 ```bash
-pip install cfgit-impact
 cfg impact agent_configs:agent_planner --llm --json
 ```
 
@@ -610,13 +605,13 @@ button reads `Impact (2)`, scoping the analysis to that set.
 
 Provider selection comes from `[connections].ai_provider` in `.cfg.toml`, unless
 you pass `--provider`. `--llm` is gated by `[connections].share_with_ai`; add
-the exact record id, `collection:*`, or `*` before any provider call. The plugin
+the exact record id, `collection:*`, or `*` before any provider call. Narration
 supports `claude`, `openai`, and `gemini`. API keys are read from the environment
 only (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_API_KEY`),
 never from the config file.
 
-The core package never imports LLM provider code or vendor SDKs. That boundary is
-tested.
+Narration talks to providers over the Python standard library: cfgit imports no vendor
+SDK or HTTP client, and provider code loads only when you pass `--llm`. Both are tested.
 
 ## Storage adapters
 
@@ -673,7 +668,6 @@ against a safe environment.
 python -m venv .venv
 . .venv/bin/activate
 pip install -e '.[mongo,postgres,mcp,dev]'
-pip install -e plugins/cfg_impact
 ruff check src tests plugins/cfg_impact/cfg_impact
 pytest tests/ -q
 git diff --check

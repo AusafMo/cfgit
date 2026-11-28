@@ -202,11 +202,8 @@ def test_promote_refuses_if_target_moved_after_it_was_read(monkeypatch: pytest.M
 
 
 def test_rm_reference_scan_matches_whole_ids_only() -> None:
-    import importlib
-    import sys
+    from cfg.impact import overview
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugins" / "cfg_impact"))
-    overview = importlib.import_module("cfg_impact.overview")
     engine, _ = _engine(records={
         ("demo", "router"): {"id": "router"},
         ("demo", "a"): {"id": "a", "uses": "new_router"},
@@ -250,11 +247,8 @@ def test_promote_keeps_content_id_when_store_has_no_storage_id() -> None:
 
 
 def test_impact_on_a_tombstone_is_consistent() -> None:
-    import importlib
-    import sys
+    from cfg.impact import overview
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugins" / "cfg_impact"))
-    overview = importlib.import_module("cfg_impact.overview")
     engine, _ = _engine(records={("demo", "flag"): {"id": "flag", "v": 1}})
     engine.import_records(REF, message="seed")
     engine.rm(REF, message="rm")
@@ -264,11 +258,8 @@ def test_impact_on_a_tombstone_is_consistent() -> None:
 
 
 def test_rm_reference_scan_handles_non_ascii_ids() -> None:
-    import importlib
-    import sys
+    from cfg.impact import overview
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugins" / "cfg_impact"))
-    overview = importlib.import_module("cfg_impact.overview")
     engine, _ = _engine(records={("demo", "café"): {"id": "café"}, ("demo", "x"): {"id": "x", "uses": "café"}})
     engine.import_records(None, message="seed")
     assert [r["record_id"] for r in overview.references(engine, "demo:café")] == ["x"]

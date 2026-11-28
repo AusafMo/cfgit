@@ -136,13 +136,9 @@ def test_rm_permission_can_be_admin_only() -> None:
 
 
 def test_actions_rm_blocks_on_references_unless_forced(monkeypatch: pytest.MonkeyPatch) -> None:
-    import sys
-    import types
+    from cfg.impact import overview
 
-    fake = types.ModuleType("cfg_impact.overview")
-    fake.references = lambda engine, record: [{"collection": "demo", "record_id": "router"}]
-    fake.code_references = lambda engine, record: {"checked": False, "matches": []}
-    monkeypatch.setitem(sys.modules, "cfg_impact.overview", fake)
+    monkeypatch.setattr(overview, "references", lambda engine, record: [{"collection": "demo", "record_id": "router"}])
     engine, adapter = _engine(records={("demo", "flag"): {"id": "flag"}})
     result, code = actions.rm(engine, "demo:flag", message="x")
     assert result["state"] == "blocked_by_references" and code == actions.EXIT_DIRTY

@@ -2,7 +2,6 @@
 """Whole-system impact overview for cfgit diffs."""
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import sys
@@ -11,7 +10,6 @@ from typing import Any
 from cfg.core.engine import Engine, RecordRef, version_content
 from cfg.core.hashing import strip_for_hash
 from cfg.interfaces.actions import parse_record, to_json
-from cfg_impact.providers.factory import ImpactProviderFactory
 
 
 RISKY_TOKENS = {
@@ -54,6 +52,8 @@ def deterministic_overview(
             f" Code reads it in {n}{'+' if code['truncated'] else ''} place(s)."
             if n else " No code reference found by the configured code_refs scan."
         )
+        if code.get("missing_roots"):
+            summary += f" code_refs root(s) not found: {', '.join(code['missing_roots'])}."
 
     return {
         "record": record,
@@ -73,7 +73,7 @@ def deterministic_overview(
     }
 
 
-async def overview_with_optional_llm(
+def overview(
     engine: Engine,
     record: str,
     *,
@@ -100,6 +100,9 @@ async def overview_with_optional_llm(
         }
         return overview_data
 
+    # provider code loads only when narration is asked for
+    from cfg.impact.providers.factory import ImpactProviderFactory
+
     llm = ImpactProviderFactory.create_provider(provider_name, model=model)
     # cross-config context. If the caller selected records (`against`), reason against
     # ONLY those; otherwise auto-build from the whole system. Text always gated by allowlist.
@@ -111,7 +114,7 @@ async def overview_with_optional_llm(
     _log_llm_consent(llm.provider_name, [record, *shared])
     payload = _overview_prompt_payload(overview_data)
     payload["system"] = system_map
-    result = await llm.narrate(
+    result = llm.narrate(
         payload,
         json_dumps=lambda payload: json.dumps(payload, indent=2, sort_keys=True),
         temperature=0.1,
@@ -128,7 +131,7 @@ async def overview_with_optional_llm(
     return overview_data
 
 
-def overview(
+async def overview_with_optional_llm(
     engine: Engine,
     record: str,
     *,
@@ -139,18 +142,40 @@ def overview(
     use_llm: bool = False,
     against: list[str] | None = None,
 ) -> dict[str, Any]:
-    return asyncio.run(
-        overview_with_optional_llm(
-            engine,
-            record,
-            a=a,
-            b=b,
-            provider=provider,
-            model=model,
-            use_llm=use_llm,
-            against=against,
-        )
-    )
+    """Async spelling of `overview`, kept for callers of the old plugin API."""
+    return overview(engine, record, a=a, b=b, provider=provider, model=model, use_llm=use_llm, against=against)
+
+
+def format_impact(data: dict[str, Any]) -> str:
+    """Terminal rendering of an overview (what `cfg impact` prints for a human)."""
+    lines = [f"{data['record']}  {data['from']} -> {data['to']}  risk: {data['risk_level']}", data["summary"]]
+    if data.get("changed_paths"):
+        lines.append("changed: " + ", ".join(data["changed_paths"]))
+    affected = data.get("affected_records") or []
+    if affected:
+        lines.append("referenced by:")
+        lines += [f"  {item['collection']}:{item['record_id']}" for item in affected]
+    code = data.get("code_references") or {}
+    if code.get("matches"):
+        lines.append("code:")
+        for match in code["matches"]:
+            lines.append(f"  {match.get('path', match['file'])}:{match['line']}  {match['text']}")
+        if code.get("truncated"):
+            lines.append("  … more matches not shown")
+    for root in code.get("missing_roots") or []:
+        lines.append(f"code_refs root not found: {root}")
+    llm = data.get("llm") or {}
+    if llm.get("enabled"):
+        ov = llm.get("overview") or {}
+        lines.append(f"{llm.get('provider')} narration: {ov.get('summary', '')}")
+        for key in ("behavior_change", "blast_radius", "rollback_note"):
+            if ov.get(key):
+                lines.append(f"  {key.replace('_', ' ')}: {ov[key]}")
+    elif llm.get("blocked"):
+        lines.append(f"narration skipped: {llm.get('reason')}")
+    if data.get("rollback_note"):
+        lines.append(data["rollback_note"])
+    return "\n".join(lines)
 
 
 _ROLE_FIELDS = ("agent_type", "role", "phase", "category", "description", "display_name")
@@ -262,7 +287,7 @@ def code_references(engine: Engine, record: str) -> dict[str, Any]:
     cfg = engine.config.collection(ref.collection).code_refs
     if not cfg:
         return {"checked": False, "matches": []}
-    from cfg_impact.code_refs import scan
+    from cfg.impact.code_refs import scan
 
     return scan(cfg, ref.record_id, base_dir=engine.config.path.parent)
 
@@ -453,7 +478,7 @@ def _log_llm_consent(provider_name: str, records: list[str]) -> None:
         return
     _CONSENT_LOGGED.add(key)
     print(
-        f"cfgit-impact: sending redacted structural diff for {', '.join(records)} to {provider_name}",
+        f"cfgit impact: sending redacted structural diff for {', '.join(records)} to {provider_name}",
         file=sys.stderr,
     )
 
