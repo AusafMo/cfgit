@@ -405,7 +405,7 @@ def _deterministic_summary(
     risk_level: str,
 ) -> str:
     category_text = ", ".join(categories)
-    affected_text = f"{len(affected)} related record(s)" if affected else "no related records found by static scan"
+    affected_text = f"{len(affected)} related record(s)" if affected else "no related records"
     link_text = (
         f" Declared connection fields changed: {', '.join(item['field'] for item in declared_links)}."
         if declared_links
