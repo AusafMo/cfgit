@@ -135,7 +135,7 @@ def test_clearing_a_datetime_is_not_a_type_loss() -> None:
 
 
 # 10. cfg edit refuses to overwrite a write made while the editor was open
-def test_edit_refuses_concurrent_write(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_edit_refuses_concurrent_write(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     from cfg.cli import main as cli
 
     engine, adapter = _engine(records={("demo", "flag"): {"id": "flag", "orgs": ["a"]}})
@@ -151,6 +151,9 @@ def test_edit_refuses_concurrent_write(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "load_config", lambda *a, **k: engine.config)
     code = cli.main(["edit", "demo:flag", "-m", "edit", "--json"])
     assert code == actions.EXIT_DIRTY
+    saved = Path(capsys.readouterr().out.split('"your_edit_saved_to": "')[1].split('"')[0])
+    assert json.loads(saved.read_text())["note"] == "mine"
+    saved.unlink()
     assert adapter.records[("demo", "flag")]["orgs"] == ["a", "teammate"]
 
 
@@ -159,7 +162,9 @@ def test_bytes_and_uuid_round_trip_and_are_guarded() -> None:
     blob, uid = b"\x00\x01\x02", uuid.uuid4()
     wire = json.loads(json.dumps(encode_extended_json({"blob": blob, "id": uid})))
     assert wire["blob"] == {"$binary": {"base64": "AAEC", "subType": "00"}}
-    assert decode_extended_json(wire) == {"blob": blob, "id": uid}
+    hooks = {"$binary": lambda raw: __import__("base64").b64decode(raw["base64"]), "$uuid": uuid.UUID}
+    assert decode_extended_json(wire, hooks) == {"blob": blob, "id": uid}
+    assert decode_extended_json(wire) == wire  # no hook (Postgres): left as-is, never a crash
     assert type_losses({"blob": blob}, {"blob": str(blob)}) == [{"path": "blob", "before_type": "bytes", "after_type": "str"}]
 
 
@@ -220,3 +225,73 @@ def test_set_does_not_rewrite_literal_wrappers_already_in_live() -> None:
     engine.import_records(REF, message="seed")
     actions.set_fields(engine, "demo:flag", [("v", 2)], message="unrelated")
     assert adapter.records[("demo", "flag")]["legacy"] == {"$date": "2026-01-01T00:00:00Z"}
+
+
+# --- second review pass ---------------------------------------------------------------------
+
+
+def test_list_ops_match_naive_store_datetimes_and_nested_values_strictly() -> None:
+    naive = datetime(2026, 1, 1)  # Mongo returns naive UTC datetimes
+    engine, adapter = _engine(records={("demo", "flag"): {"id": "flag", "dates": [naive], "nested": [{"a": 1}, {"a": True}]}})
+    engine.import_records(REF, message="seed")
+    actions.set_fields(engine, "demo:flag", actions.parse_assignments(['dates+={"$date": "2026-01-01T00:00:00Z"}']), message="m")
+    assert adapter.records[("demo", "flag")]["dates"] == [naive]  # already present: no duplicate
+    actions.set_fields(engine, "demo:flag", actions.parse_assignments(['dates-={"$date": "2026-01-01T00:00:00Z"}']), message="m")
+    assert adapter.records[("demo", "flag")]["dates"] == []
+    actions.set_fields(engine, "demo:flag", actions.parse_assignments(['nested-={"a": true}']), message="m")
+    assert adapter.records[("demo", "flag")]["nested"] == [{"a": 1}]
+
+
+def test_promote_keeps_content_id_when_store_has_no_storage_id() -> None:
+    coll = CollectionConfig(name="flags", id_field="id")
+    src = {"_id": "legacy-2", "id": "r"}
+    assert promoted_doc(src, {"_id": "legacy-1", "id": "r"}, coll, storage_id_field=None)["_id"] == "legacy-2"
+    assert promoted_doc(src, None, coll, storage_id_field=None)["_id"] == "legacy-2"
+
+
+def test_impact_on_a_tombstone_is_consistent() -> None:
+    import importlib
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugins" / "cfg_impact"))
+    overview = importlib.import_module("cfg_impact.overview")
+    engine, _ = _engine(records={("demo", "flag"): {"id": "flag", "v": 1}})
+    engine.import_records(REF, message="seed")
+    engine.rm(REF, message="rm")
+    report = overview.deterministic_overview(engine, "demo:flag", a="@1", b="@2")
+    assert report["change_count"] == 2
+    assert not any("No effective diff" in u for u in report["unknowns"])
+
+
+def test_rm_reference_scan_handles_non_ascii_ids() -> None:
+    import importlib
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugins" / "cfg_impact"))
+    overview = importlib.import_module("cfg_impact.overview")
+    engine, _ = _engine(records={("demo", "café"): {"id": "café"}, ("demo", "x"): {"id": "x", "uses": "café"}})
+    engine.import_records(None, message="seed")
+    assert [r["record_id"] for r in overview.references(engine, "demo:café")] == ["x"]
+
+
+def test_explicit_null_secret_keeps_live_value_like_the_adapters(tmp_path: Path) -> None:
+    (tmp_path / "s.json").write_text(json.dumps({"type": "object", "properties": {"api_key": {"type": "string"}},
+                                                 "required": ["api_key"]}))
+    coll = CollectionConfig(name="demo", id_field="id", secret_fields=("api_key",), validate_schema="s.json")
+    engine, adapter = _engine(collection=coll, records={("demo", "flag"): {"id": "flag", "api_key": "k", "v": 1}})
+    _with_path(engine, tmp_path)
+    engine.import_records(REF, message="seed")
+    assert engine.commit(REF, {"id": "flag", "api_key": None, "v": 2}, message="m")["state"] == "committed"
+    assert adapter.records[("demo", "flag")]["api_key"] == "k"
+
+
+def test_full_doc_commit_with_expected_live_oid_refuses_stale_base() -> None:
+    engine, adapter = _engine(records={("demo", "flag"): {"id": "flag", "v": 1}})
+    engine.import_records(REF, message="seed")
+    read = engine.resolve_ref(REF, "=live")["oid"]
+    engine.commit(REF, {"id": "flag", "v": 2}, message="someone else")
+    result, code = actions.run_named_action("commit", engine, {
+        "record": "demo:flag", "doc": {"id": "flag", "v": 9}, "message": "agent", "expected_live_oid": read,
+    })
+    assert result["state"] == "stale_base" and code == actions.EXIT_DIRTY
+    assert adapter.records[("demo", "flag")]["v"] == 2

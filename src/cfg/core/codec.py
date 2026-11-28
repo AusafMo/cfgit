@@ -8,8 +8,9 @@ types unless they are tagged. Outbound docs are tagged in MongoDB Extended JSON
 every depth. Only explicit wrappers are decoded: plain ISO strings stay strings, and the
 type guard (`type_losses`) catches them when they would overwrite a richer live type.
 
-Core stays driver-free: types that need a driver (ObjectId, Decimal128) are built through
-`hooks` supplied by the adapter; without a hook the wrapper is left as-is.
+Core stays driver-free: types that need a driver or a store that can hold them (ObjectId,
+Decimal128, Binary, UUID) are built through `hooks` supplied by the adapter; without a hook
+(e.g. Postgres jsonb) the wrapper is left as-is.
 """
 from __future__ import annotations
 
@@ -136,13 +137,11 @@ def _decode_wrapper(value: dict[str, Any], hooks: Hooks) -> Any:
         return float(raw)
     if key in {"$numberDecimal", "$oid"} and isinstance(raw, str) and key in hooks:
         return hooks[key](raw)
-    if key == "$uuid" and isinstance(raw, str):
-        return hooks["$uuid"](raw) if "$uuid" in hooks else uuid.UUID(raw)
-    if key == "$binary" and isinstance(raw, dict) and isinstance(raw.get("base64"), str):
-        if "$binary" in hooks:
-            return hooks["$binary"](raw)
-        if int(str(raw.get("subType", "00")), 16) == 0:
-            return base64.b64decode(raw["base64"])
+    # binary/uuid need a store that holds them (Mongo hooks); elsewhere the wrapper stays as-is
+    if key == "$uuid" and isinstance(raw, str) and "$uuid" in hooks:
+        return hooks["$uuid"](raw)
+    if key == "$binary" and isinstance(raw, dict) and isinstance(raw.get("base64"), str) and "$binary" in hooks:
+        return hooks["$binary"](raw)
     return _NOT_WRAPPER
 
 

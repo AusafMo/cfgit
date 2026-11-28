@@ -8,7 +8,7 @@ import re
 import sys
 from typing import Any
 
-from cfg.core.engine import Engine, RecordRef
+from cfg.core.engine import Engine, RecordRef, version_content
 from cfg.core.hashing import strip_for_hash
 from cfg.interfaces.actions import parse_record, to_json
 from cfg_impact.providers.factory import ImpactProviderFactory
@@ -38,8 +38,8 @@ def deterministic_overview(
     ref = parse_record(record)
     coll = engine.config.collection(ref.collection)
     changes = engine.diff(ref, a, b)
-    left = strip_for_hash(engine.resolve_ref(ref, a)["doc"], coll)
-    right = strip_for_hash(engine.resolve_ref(ref, b)["doc"], coll)
+    left = version_content(engine.resolve_ref(ref, a), coll)
+    right = version_content(engine.resolve_ref(ref, b), coll)
     paths = [str(change.get("path", "")) for change in changes]
     changed_values = _changed_string_values(changes)
     affected = _find_affected_records(engine, source=ref, values=[ref.record_id, *changed_values])
@@ -281,7 +281,7 @@ def references(engine: Engine, record: str) -> list[dict[str, Any]]:
             doc = engine.resolve_ref(RecordRef(row.collection, row.record_id), "=live")["doc"]
         except Exception:
             continue
-        if token.search(json.dumps(to_json(doc), sort_keys=True)):
+        if token.search(json.dumps(to_json(doc), sort_keys=True, ensure_ascii=False)):
             affected.append({"collection": row.collection, "record_id": row.record_id,
                              "state": row.state, "matched_values": [ref.record_id]})
     return affected

@@ -757,7 +757,7 @@ class FakeAdapter:
                     dst: Any = updated
                     for part in parts[:-1]:
                         dst = dst.setdefault(part, {}) if isinstance(dst, dict) else None
-                    if isinstance(dst, dict) and parts[-1] not in dst:
+                    if isinstance(dst, dict) and dst.get(parts[-1]) is None:
                         dst[parts[-1]] = deepcopy(src)
                 self.records[key] = updated
         if make_head:

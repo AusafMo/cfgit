@@ -17,7 +17,7 @@ from cfg.core.authz import authorize_mutation
 from cfg.core.codec import decode_extended_json, encode_extended_json, type_losses, value_kind
 from cfg.core.config import CollectionConfig, ProjectConfig
 from cfg.core.diff import diff_values, format_diff
-from cfg.core.hashing import hash_doc, stored_doc, strip_for_hash
+from cfg.core.hashing import canonical_json, hash_doc, stored_doc, strip_for_hash
 from cfg.core.identity import Identity, self_asserted_identity
 from cfg.core.validation import ValidationFailed, Validator, load_validator
 
@@ -1554,7 +1554,7 @@ class Engine:
 
     def diff(self, ref: RecordRef, a: str, b: str) -> list[dict[str, Any]]:
         coll = self.config.collection(ref.collection)
-        return diff_values(_content(self.resolve_ref(ref, a), coll), _content(self.resolve_ref(ref, b), coll))
+        return diff_values(version_content(self.resolve_ref(ref, a), coll), version_content(self.resolve_ref(ref, b), coll))
 
     def log(
         self,
@@ -1924,12 +1924,12 @@ def _with_live_secrets(doc: dict[str, Any], live: dict[str, Any] | None, coll: C
         dst: Any = out
         for part in parts[:-1]:
             dst = dst.setdefault(part, {}) if isinstance(dst, dict) else None
-        if isinstance(dst, dict) and parts[-1] not in dst:
+        if isinstance(dst, dict) and dst.get(parts[-1]) is None:  # adapters carry over missing or null
             dst[parts[-1]] = deepcopy(src)
     return out
 
 
-def _content(row: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
+def version_content(row: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
     """A version's comparable content; a tombstone (`cfg rm`) is an absent doc."""
     return {} if row.get("op") == "delete" else strip_for_hash(row.get("doc") or {}, coll)
 
@@ -1983,15 +1983,19 @@ def promoted_doc(
     source_doc: dict[str, Any],
     target_live: dict[str, Any] | None,
     coll: CollectionConfig,
+    *,
+    storage_id_field: str | None = "_id",
 ) -> dict[str, Any]:
     """The doc `cfg promote` writes to the target env: the source's versioned content, with
     everything env-local taken from the target instead. Ignored fields, `secret_fields` and
     `promote_ignore` paths keep the target's values (or stay absent when creating)."""
     out = strip_for_hash(source_doc, coll)
-    out.pop("_id", None)  # a storage id is never the source's (add assigns a new one)
+    if storage_id_field:
+        # a storage id (Mongo `_id`) is never the source's; add assigns a new one
+        out.pop(storage_id_field, None)
+        if target_live is not None and storage_id_field in target_live:
+            out[storage_id_field] = deepcopy(target_live[storage_id_field])
     if target_live is not None:
-        if "_id" in target_live:
-            out["_id"] = deepcopy(target_live["_id"])
         hashed = strip_for_hash(target_live, coll)
         for key, value in target_live.items():
             if key not in hashed:
@@ -2033,8 +2037,12 @@ _MISSING = object()
 
 
 def _same_value(a: Any, b: Any) -> bool:
-    """Equality that does not treat True as 1 or 1.0 as a different number from 1."""
-    return value_kind(a) == value_kind(b) and a == b
+    """List-op equality: the same kind (so True never matches 1) and the same canonical value as
+    hashing sees it (naive vs aware datetimes, Decimal vs Decimal128, bytes vs Binary, nested
+    true vs 1 all compare the way the stored version would)."""
+    if value_kind(a) != value_kind(b):
+        return False
+    return canonical_json(a) == canonical_json(b)
 
 
 def _get_dotted(doc: dict[str, Any], path: str) -> Any:

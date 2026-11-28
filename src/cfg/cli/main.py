@@ -575,8 +575,13 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             allow_secret=args.allow_secret, allow_type_change=args.allow_type_change,
             base_live_oid=base_live_oid,
         )
-        code = EXIT_DIRTY if result.get("state") in {"changed_outside_cfgit", "stale_base"} else EXIT_OK
-        return result, code
+        if result.get("state") in {"changed_outside_cfgit", "stale_base"}:
+            # keep the user's work: they reopen with cfg edit and re-apply from this file
+            saved = _save_rejected_edit(ref, edited)
+            result = {**result, "your_edit_saved_to": saved,
+                      "hint": f"rerun cfg edit {args.record} and re-apply your change (copy is in {saved})"}
+            return result, EXIT_DIRTY
+        return result, EXIT_OK
 
     if args.cmd == "add":
         from cfg.interfaces.actions import add as _add
@@ -798,6 +803,16 @@ def _warn_open_mode(engine: Engine, args: argparse.Namespace) -> None:
         return
     if remedy.open_mode_on_guarded_env(needs_approval=env.needs_approval, identity_mode=env.identity.mode):
         print(f"⚠ {remedy.OPEN_MODE_WARNING}", file=sys.stderr)
+
+
+def _save_rejected_edit(ref: RecordRef, edited: dict[str, Any]) -> str:
+    import tempfile
+
+    safe = f"{ref.collection}-{ref.record_id}".replace("/", "_")
+    fd, path = tempfile.mkstemp(prefix=f"cfg-edit-{safe}-", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(_to_json(encode_extended_json(edited)), indent=2, sort_keys=True))
+    return path
 
 
 def _edit_in_editor(doc: dict[str, Any]) -> dict[str, Any]:
