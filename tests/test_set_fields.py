@@ -189,12 +189,10 @@ def test_dict_keys_ending_in_dash_are_plain_fields():
 
 
 def test_set_refuses_when_live_moved_after_doc_was_built():
-    from cfg.adapters.base import StaleLive
-
     engine, adapter = _orgs_engine(["a"])
     doc, base = engine.build_commit_doc_with_base(RecordRef("demo", "flag"), actions.parse_assignments(["orgs+=b"]))
     # a concurrent cfgit commit lands between building and committing
     engine.commit(RecordRef("demo", "flag"), {"id": "flag", "mode": "on", "orgs": ["a", "z"]}, message="other")
-    with pytest.raises(StaleLive):
-        engine.commit(RecordRef("demo", "flag"), doc, message="mine", base_live_oid=base)
+    result = engine.commit(RecordRef("demo", "flag"), doc, message="mine", base_live_oid=base)
+    assert result["state"] == "stale_base"
     assert adapter.records[("demo", "flag")]["orgs"] == ["a", "z"]

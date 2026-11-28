@@ -12,12 +12,12 @@ import re
 import uuid
 from typing import Any, Callable, TypeVar
 
-from cfg.adapters.base import ApplyItem, AtomicityUnavailable, NoSuchConfig, StaleLive, StorageAdapter
+from cfg.adapters.base import ApplyItem, AtomicityUnavailable, NoSuchConfig, StorageAdapter
 from cfg.core.authz import authorize_mutation
-from cfg.core.codec import decode_extended_json, encode_extended_json, type_losses
+from cfg.core.codec import decode_extended_json, encode_extended_json, type_losses, value_kind
 from cfg.core.config import CollectionConfig, ProjectConfig
 from cfg.core.diff import diff_values, format_diff
-from cfg.core.hashing import hash_doc, stored_doc, strip_for_hash
+from cfg.core.hashing import canonical_json, hash_doc, stored_doc, strip_for_hash
 from cfg.core.identity import Identity, self_asserted_identity
 from cfg.core.validation import ValidationFailed, Validator, load_validator
 
@@ -534,6 +534,8 @@ class Engine:
             else:
                 state = "clean"
             last_changed_at = (head.get("valid_from") or head.get("recorded_at")) if head else None
+            if isinstance(last_changed_at, datetime):
+                last_changed_at = _as_utc(last_changed_at)
             rows.append(
                 StatusRow(item.collection, item.record_id, state, live_oid, head_oid, head_seq, last_changed_at)
             )
@@ -667,8 +669,11 @@ class Engine:
                 continue
             scanned += 1
             coll = self.config.collection(item.collection)
-            validator = self.validator(coll)
-            problems = validator(live) if validator else []
+            try:
+                validator = self.validator(coll)
+                problems = validator(live) if validator else []
+            except Exception as exc:  # report a broken validator instead of crashing doctor
+                problems = [f"validator could not be loaded: {exc.__class__.__name__}: {exc}"]
             if problems:
                 invalid.append({"collection": item.collection, "record_id": item.record_id, "problems": problems})
             scan = stored_doc(live, coll)  # same view the secret scan + storage use
@@ -768,13 +773,16 @@ class Engine:
         allow_type_change: bool = False,
         base_live_oid: str | None = None,
         extra_meta: dict[str, Any] | None = None,
+        decode: bool = True,
     ) -> dict[str, Any]:
         """`base_live_oid` is the live hash `doc` was derived from (see `build_commit_doc`); if
-        live moved since, the commit refuses instead of overwriting the newer version."""
+        live moved since, the commit refuses (state `stale_base`) instead of overwriting the
+        newer version. `decode=False` when `doc` already holds native values (built from live)."""
         self._authorize("commit")
         self._ensure_atomic("commit")
         coll = self.config.collection(ref.collection)
-        doc = self.decode_doc(doc)
+        if decode:
+            doc = self.decode_doc(doc)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
@@ -784,14 +792,16 @@ class Engine:
         if head and expected_live != expected_head:
             return {"state": "changed_outside_cfgit", "live_oid": expected_live, "head_oid": expected_head}
         if base_live_oid is not None and base_live_oid != expected_live:
-            raise StaleLive(expected_live)
+            # another write landed after `doc` was built from live; rebuilding it is the fix
+            return {"state": "stale_base", "live_oid": expected_live, "base_live_oid": base_live_oid}
         new_oid = hash_doc(doc, coll)
         if head and new_oid == expected_head:
             return {"state": "noop", "oid": new_oid, "seq": head.get("seq")}
         meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
         meta.update(self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message))
-        meta.update(self._validation_meta(ref, doc, coll, message=message))
+        meta.update(self._validation_meta(ref, _with_live_secrets(doc, live, coll), coll, message=message))
         meta.update(extra_meta or {})
+        notify_op = "promote" if "promoted_from" in meta else "commit"
         entry = self._entry(ref, doc, coll, message=message, op="commit", parent_oid=expected_head, meta=meta)
         result = self.adapter.apply(
             collection=ref.collection,
@@ -802,7 +812,7 @@ class Engine:
             expected_live_oid=expected_live,
             make_head=True,
         )
-        self._notify("commit", message, [self._change_event(ref, live, doc, coll, result.seq, result.oid)])
+        self._notify(notify_op, message, [self._change_event(ref, live, doc, coll, result.seq, result.oid)])
         return {"state": "committed", "oid": result.oid, "seq": result.seq}
 
     def commit_preview(
@@ -812,6 +822,7 @@ class Engine:
         *,
         allow_secret: bool = False,
         allow_type_change: bool = False,
+        decode: bool = True,
     ) -> dict[str, Any]:
         """Dry-run of `commit` on the main-branch path: same guard order, no write.
 
@@ -821,7 +832,8 @@ class Engine:
         """
         self._authorize("commit")
         coll = self.config.collection(ref.collection)
-        doc = self.decode_doc(doc)
+        if decode:
+            doc = self.decode_doc(doc)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
@@ -836,7 +848,7 @@ class Engine:
         # secret policy must fire in preview too, so it is not a surprise at commit time
         self._secret_meta(doc, coll, allow_secret=allow_secret, message="(dry-run)")
         type_meta = self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message="(dry-run)")
-        validation_meta = self._validation_meta(ref, doc, coll, message="(dry-run)")
+        validation_meta = self._validation_meta(ref, _with_live_secrets(doc, live, coll), coll, message="(dry-run)")
         changes = diff_values(strip_for_hash(live, coll), strip_for_hash(doc, coll))
         return {
             "state": "would_commit",
@@ -871,9 +883,9 @@ class Engine:
         doc = deepcopy(live)
         for path, value in assignments:
             if isinstance(value, ListOp):
-                _apply_list_op(doc, path, value)
+                _apply_list_op(doc, path, ListOp(value.op, self._decode_value(value.value)))
             else:
-                _set_dotted(doc, path, value)
+                _set_dotted(doc, path, self._decode_value(value))
         return doc, hash_doc(live, self.config.collection(ref.collection))
 
     def commit_many(
@@ -1026,7 +1038,7 @@ class Engine:
             return {"ref": ref, "state": "noop", "oid": new_oid, "seq": head.get("seq")}
         meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
         meta.update(self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message))
-        meta.update(self._validation_meta(ref, doc, coll, message=message))
+        meta.update(self._validation_meta(ref, _with_live_secrets(doc, live, coll), coll, message=message))
         if bulk_index is not None and bulk_count is not None:
             meta = {**meta, "bulk_commit": {"index": bulk_index, "count": bulk_count}}
         entry = self._entry(ref, doc, coll, message=message, op="commit", parent_oid=expected_head, meta=meta)
@@ -1088,7 +1100,7 @@ class Engine:
             "runtime_mutated": False,
             **self._secret_meta(doc, coll, allow_secret=allow_secret, message=message),
             **self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message),
-            **self._validation_meta(ref, doc, coll, message=message),
+            **self._validation_meta(ref, _with_live_secrets(doc, live, coll), coll, message=message),
         }
         if bulk_index is not None and bulk_count is not None:
             meta["bulk_commit"] = {"index": bulk_index, "count": bulk_count}
@@ -1133,14 +1145,16 @@ class Engine:
         self._authorize("add")
         if not dry_run:
             self._ensure_atomic("add")
-        message = _require_message(message)
+        message = (message or "(dry-run)") if dry_run else _require_message(message)
         coll = self.config.collection(ref.collection)
         doc = self._new_record_doc(ref, self.decode_doc(doc), coll)
+        # head before live: a concurrent add that commits between the two reads then shows up
+        # as "already exists", never as a head without a live doc
+        head = self.adapter.get_head(ref.collection, ref.record_id)
         if self.adapter.get_record(ref.collection, ref.record_id) is not None:
             raise ValueError(
                 f"{ref.collection}:{ref.record_id} already exists; change it with cfg commit / cfg set"
             )
-        head = self.adapter.get_head(ref.collection, ref.record_id)
         if head and head.get("op") != "delete":
             raise ValueError(
                 f"{ref.collection}:{ref.record_id} has cfgit history but no live doc (deleted outside "
@@ -1169,7 +1183,8 @@ class Engine:
             make_head=True,
             seed_missing=True,
         )
-        self._notify("add", message, [self._change_event(ref, None, doc, coll, result.seq, result.oid)])
+        notify_op = "promote" if "promoted_from" in (extra_meta or {}) else "add"
+        self._notify(notify_op, message, [self._change_event(ref, None, doc, coll, result.seq, result.oid)])
         return {"state": "added", "oid": result.oid, "seq": result.seq}
 
     def rm(self, ref: RecordRef, *, message: str, dry_run: bool = False) -> dict[str, Any]:
@@ -1178,7 +1193,7 @@ class Engine:
         self._authorize("rm")
         if not dry_run:
             self._ensure_atomic("rm")
-        message = _require_message(message)
+        message = (message or "(dry-run)") if dry_run else _require_message(message)
         coll = self.config.collection(ref.collection)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
@@ -1314,6 +1329,11 @@ class Engine:
         events: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """`events`: collect the change event instead of notifying (a system restore sends one)."""
+        if target.get("op") == "delete":
+            raise ValueError(
+                f"{restored_from} is a delete (tombstone), not a version with content; "
+                f"restore the version before it, or remove the record with cfg rm"
+            )
         coll = self.config.collection(ref.collection)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         head = self.adapter.get_head(ref.collection, ref.record_id)
@@ -1534,9 +1554,7 @@ class Engine:
 
     def diff(self, ref: RecordRef, a: str, b: str) -> list[dict[str, Any]]:
         coll = self.config.collection(ref.collection)
-        left = strip_for_hash(self.resolve_ref(ref, a)["doc"], coll)
-        right = strip_for_hash(self.resolve_ref(ref, b)["doc"], coll)
-        return diff_values(left, right)
+        return diff_values(version_content(self.resolve_ref(ref, a), coll), version_content(self.resolve_ref(ref, b), coll))
 
     def log(
         self,
@@ -1573,7 +1591,11 @@ class Engine:
             prev = rows[index + 1] if index + 1 < len(rows) else None
             before = {} if prev is None or prev.get("op") == "delete" else strip_for_hash(prev.get("doc") or {}, coll)
             after = {} if row.get("op") == "delete" else strip_for_hash(row.get("doc") or {}, coll)
-            entry = {key: value for key, value in row.items() if key != "doc"}
+            entry = {
+                key: _as_utc(value) if isinstance(value, datetime) else value
+                for key, value in row.items()
+                if key != "doc"
+            }
             entry["changes"] = diff_values(before, after)
             entries.append(entry)
         return entries
@@ -1757,6 +1779,10 @@ class Engine:
             "secret_policy": self.config.secrets.on_match,
         }
 
+    def _decode_value(self, value: Any) -> Any:
+        hooks_fn = getattr(self.adapter, "extended_json_hooks", None)
+        return decode_extended_json(value, hooks_fn() if callable(hooks_fn) else None)
+
     def decode_doc(self, doc: dict[str, Any]) -> dict[str, Any]:
         """Decode Extended JSON wrappers (`{"$date": ...}` etc.) at every depth, using the
         adapter's hooks for driver-specific types."""
@@ -1853,10 +1879,18 @@ class Engine:
         *,
         message: str,
     ) -> dict[str, Any]:
-        validator = self.validator(coll)
-        if validator is None:
+        if not (coll.validate_schema or coll.validate_python):
             return {}
-        problems = validator(doc)
+        try:
+            validator = self.validator(coll)
+            problems = validator(doc) if validator else []
+        except Exception as exc:  # a validator that cannot load must not block --no-validate
+            if not self.skip_validation:
+                raise ValidationFailed(
+                    f"{ref.collection}:{ref.record_id}",
+                    [f"validator could not be loaded: {exc.__class__.__name__}: {exc}"],
+                ) from exc
+            problems = [f"validator could not be loaded: {exc.__class__.__name__}: {exc}"]
         if not problems:
             return {}
         if not self.skip_validation:
@@ -1890,9 +1924,14 @@ def _with_live_secrets(doc: dict[str, Any], live: dict[str, Any] | None, coll: C
         dst: Any = out
         for part in parts[:-1]:
             dst = dst.setdefault(part, {}) if isinstance(dst, dict) else None
-        if isinstance(dst, dict) and parts[-1] not in dst:
+        if isinstance(dst, dict) and dst.get(parts[-1]) is None:  # adapters carry over missing or null
             dst[parts[-1]] = deepcopy(src)
     return out
+
+
+def version_content(row: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
+    """A version's comparable content; a tombstone (`cfg rm`) is an absent doc."""
+    return {} if row.get("op") == "delete" else strip_for_hash(row.get("doc") or {}, coll)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -1944,11 +1983,18 @@ def promoted_doc(
     source_doc: dict[str, Any],
     target_live: dict[str, Any] | None,
     coll: CollectionConfig,
+    *,
+    storage_id_field: str | None = "_id",
 ) -> dict[str, Any]:
     """The doc `cfg promote` writes to the target env: the source's versioned content, with
     everything env-local taken from the target instead. Ignored fields, `secret_fields` and
     `promote_ignore` paths keep the target's values (or stay absent when creating)."""
     out = strip_for_hash(source_doc, coll)
+    if storage_id_field:
+        # a storage id (Mongo `_id`) is never the source's; add assigns a new one
+        out.pop(storage_id_field, None)
+        if target_live is not None and storage_id_field in target_live:
+            out[storage_id_field] = deepcopy(target_live[storage_id_field])
     if target_live is not None:
         hashed = strip_for_hash(target_live, coll)
         for key, value in target_live.items():
@@ -1979,15 +2025,24 @@ def _apply_list_op(doc: dict[str, Any], path: str, op: ListOp) -> None:
     if not isinstance(current, list):
         raise ValueError(f"{path}: {'+=' if op.op == 'append' else '-='} needs an array, found {type(current).__name__}")
     if op.op == "append":
-        if op.value not in current:
+        if not any(_same_value(item, op.value) for item in current):
             current.append(op.value)
     elif op.op == "remove":
-        current[:] = [item for item in current if item != op.value]
+        current[:] = [item for item in current if not _same_value(item, op.value)]
     else:
         raise ValueError(f"unknown list op: {op.op!r}")
 
 
 _MISSING = object()
+
+
+def _same_value(a: Any, b: Any) -> bool:
+    """List-op equality: the same kind (so True never matches 1) and the same canonical value as
+    hashing sees it (naive vs aware datetimes, Decimal vs Decimal128, bytes vs Binary, nested
+    true vs 1 all compare the way the stored version would)."""
+    if value_kind(a) != value_kind(b):
+        return False
+    return canonical_json(a) == canonical_json(b)
 
 
 def _get_dotted(doc: dict[str, Any], path: str) -> Any:
@@ -2052,8 +2107,9 @@ def _secret_matches(
     for path, value in _walk_doc(doc):
         basename = path.rsplit(".", 1)[-1].split("[", 1)[0]
         # a credential-looking NAME only matters when the value could hold a credential:
-        # `pixels_per_token = 4096` is a number, not a secret
-        for pattern in field_patterns if isinstance(value, str) else ():
+        # `pixels_per_token = 4096` is a number, not a secret (bytes/binary still count)
+        name_rules = () if value is None or isinstance(value, (bool, int, float, datetime)) else field_patterns
+        for pattern in name_rules:
             if fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(basename, pattern):
                 matches.append({"path": path, "kind": "field", "pattern": pattern})
                 break
