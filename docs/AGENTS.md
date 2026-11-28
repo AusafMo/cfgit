@@ -115,7 +115,7 @@ absolute path. Client setup:
   (add `--scope project` to share it through `.mcp.json`).
 - **Codex (plugin, includes the skill):** `codex plugin marketplace add AusafMo/cfgit`, then
   `codex plugin add cfgit@cfgit` (or open `codex://plugins/install/cfgit?marketplace=cfgit` in the
-  ChatGPT desktop app). All install options, with buttons: https://ausafmo.github.io/cfgit/install/
+  ChatGPT desktop app). All install options, with buttons: https://ausafmo.com/cfgit.html#install
 - **Codex CLI (server only):** `codex mcp add cfgit --env CFG_CONFIG=/abs/path/.cfg.toml -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp`,
   or in `~/.codex/config.toml`:
 
