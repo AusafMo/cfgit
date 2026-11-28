@@ -80,6 +80,11 @@ _STATE_REMEDIES: dict[str, Next] = {
         remedy="Check the collection and id are right and you are on the intended --env; import it if it should be tracked.",
         commands=("cfg status {record}", "cfg import {record} -m 'start tracking'"),
     ),
+    "blocked_by_references": Next(
+        why="Other records mention this id, so deleting it could leave them pointing at nothing. Nothing was deleted.",
+        remedy="Update the records listed under impact.affected_records first, or rerun with --force if the references are stale.",
+        commands=("cfg impact {record}",),
+    ),
     "new": Next(
         why="This record exists live but cfgit is not tracking it yet (no history).",
         remedy="Import it to start versioning.",

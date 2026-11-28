@@ -357,6 +357,50 @@ def cfg_show(
 
 
 @mcp.tool()
+def cfg_add(
+    record: Annotated[str, Field(description="Record address as collection:id, e.g. feature_flags:new_router.")],
+    doc_json: Annotated[str, Field(description="The new document, as a JSON object or JSON string. The id field and live_when values are filled in.")],
+    message: Annotated[str, Field(description="Human-readable commit/operation message.")] = "",
+    allow_secret: Annotated[bool, Field(description="Allow committing values that match secret-deny rules (logged). Off by default.")] = False,
+    dry_run: Annotated[bool, Field(description="Validate and return the would-be version without writing anything.")] = False,
+    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
+    author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
+) -> dict[str, Any]:
+    """Create a record: insert the live doc and record version 1 in one transaction. Refuses if
+    a live doc with that id exists. A record removed with cfg_rm can be added again."""
+    return _call(
+        "add",
+        {"record": record, "doc": doc_json, "message": message, "allow_secret": allow_secret, "dry_run": dry_run},
+        config_file=config_file,
+        env=env,
+        author=author,
+    )
+
+
+@mcp.tool()
+def cfg_rm(
+    record: Annotated[str, Field(description="Record address as collection:id, e.g. feature_flags:old_flag.")],
+    message: Annotated[str, Field(description="Human-readable reason for the deletion.")] = "",
+    dry_run: Annotated[bool, Field(description="Show what would be deleted and which records reference it, without writing.")] = False,
+    force: Annotated[bool, Field(description="Delete even if other records mention this id. Off by default.")] = False,
+    config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
+    env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
+    author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
+) -> dict[str, Any]:
+    """Delete a record's live doc and record a tombstone version carrying the last doc.
+    Refuses (state=blocked_by_references) when other records mention the id, unless force.
+    cfg_restore with record + ref "@<seq>" brings it back."""
+    return _call(
+        "rm",
+        {"record": record, "message": message, "dry_run": dry_run, "force": force},
+        config_file=config_file,
+        env=env,
+        author=author,
+    )
+
+
+@mcp.tool()
 def cfg_adopt(
     record: Annotated[str | None, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")] = None,
     all_records: Annotated[bool, Field(description="Adopt drift for every tracked record instead of a single one.")] = False,

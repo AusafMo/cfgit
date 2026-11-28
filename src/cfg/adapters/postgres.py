@@ -472,7 +472,14 @@ class PostgresAdapter:
                     [entry["valid_from"], self.env_name, collection, record_id, ptr["head_seq"]],
                 )
 
-            if item.new_doc is not None:
+            if item.delete_live:
+                cur.execute(
+                    f"DELETE FROM {_ident(collection)} WHERE {self._runtime_where(collection)}",
+                    self._runtime_params(collection, record_id),
+                )
+                if cur.rowcount != 1:
+                    raise NoSuchConfig(f"{collection}:{record_id}")
+            elif item.new_doc is not None:
                 if item.seed_missing:
                     if self._get_record_for_update(collection, record_id) is not None:
                         raise StaleLive(f"{collection}:{record_id} reappeared before restore")

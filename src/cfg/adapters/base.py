@@ -59,6 +59,8 @@ class ApplyItem:
     expected_live_oid: str | None = None
     make_head: bool = True
     seed_missing: bool = False
+    # delete the live doc in the same transaction as the history entry (`cfg rm`)
+    delete_live: bool = False
 
 
 @dataclass

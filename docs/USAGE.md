@@ -227,6 +227,35 @@ cfg set feature_flags:new_router tags+=a tags+=b -m "two tags"         # several
 - MCP / actions: `{"orgs+=": "abc123"}` or `[{"field": "orgs", "op": "append", "value": "abc123"}]`
   (`op` is `set`, `append` or `remove`).
 
+## Create and delete records
+
+```bash
+cfg add feature_flags:new_router --from flag.json -m "new flag"     # insert + version 1
+cfg add feature_flags:new_router --from flag.json --dry-run         # validate, write nothing
+cfg rm feature_flags:old_router -m "flag fully rolled out" --dry-run # who references it?
+cfg rm feature_flags:old_router -m "flag fully rolled out"
+cfg restore feature_flags:old_router @3 -m "undo rm"                # bring it back
+```
+
+`cfg add` inserts the live doc and records its first version (`op: add`) in one transaction, so
+a failed write never leaves an untracked live row. It refuses if a live doc with that id exists.
+The id field and any `live_when` values are filled in for you; on Mongo, a new `_id` is assigned
+up front when `_id` is not ignored, so the record is `clean` right after the add. The secret scan
+runs as on `commit`.
+
+`cfg rm` deletes the live doc and records a tombstone version (`op: delete`) that carries the
+last doc, in one transaction. It refuses on drift like `commit`, and, when the cfgit-impact plugin
+is installed, it first scans other records for mentions of the id and refuses with
+`blocked_by_references` (listing them) unless you pass `--force`. A removed record shows as
+`deleted` in `status` and the UI; `cfg restore <record> @<seq>` re-inserts that version, and
+`cfg add` can create it again with history continuing from the tombstone.
+
+System-wide `restore --tag/--as-of` never resurrects or deletes on a tombstone: a record that
+was deleted at the target point is reported (`unchanged` or `deleted_at_target`) and left alone.
+
+Both are permission-checked as the actions `add` and `rm`, so a stricter env can make deletes
+admin-only with `admin_actions = ["rm"]`. Bulk forms are not supported yet.
+
 ## Situational awareness
 
 `cfg doctor --status` prints a one-look header of where you are pointed: resolved config file,

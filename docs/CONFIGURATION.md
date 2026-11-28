@@ -125,7 +125,7 @@ Roles:
 
 - `writers`: can commit, adopt, tag, and restore individual records.
 - `admins`: can do writer actions plus configured `admin_actions`.
-- `admin_actions`: actions that require admin role, such as `restore_system`.
+- `admin_actions`: actions that require admin role, such as `restore_system` or `rm`.
 
 Patterns use shell-style matching.
 

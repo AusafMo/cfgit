@@ -245,6 +245,19 @@ def _parser() -> argparse.ArgumentParser:
     p_edit.add_argument("--allow-type-change", action="store_true",
                         help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
 
+    p_add = sub.add_parser("add", help="create a record: insert the live doc and record version 1")
+    p_add.add_argument("record")
+    p_add.add_argument("--from", dest="from_file", required=True, help="JSON file with the new document")
+    p_add.add_argument("-m", "--message")
+    p_add.add_argument("--allow-secret", action="store_true")
+    p_add.add_argument("--dry-run", action="store_true", help="validate and show the version without writing")
+
+    p_rm = sub.add_parser("rm", help="delete a record, keeping a tombstone version in history")
+    p_rm.add_argument("record")
+    p_rm.add_argument("-m", "--message")
+    p_rm.add_argument("--dry-run", action="store_true", help="show what would be deleted and who references it")
+    p_rm.add_argument("--force", action="store_true", help="delete even if other records mention this id")
+
     p_log = sub.add_parser("log")
     p_log.add_argument("record", nargs="?")
     p_log.add_argument("-n", "--limit", type=int, default=20)
@@ -538,6 +551,27 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
         code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
         return result, code
 
+    if args.cmd == "add":
+        from cfg.interfaces.actions import add as _add
+
+        if not args.dry_run and not args.message:
+            raise ValueError("add needs -m/--message (or --dry-run to preview)")
+        return _add(
+            engine,
+            args.record,
+            _load_json_file(args.from_file),
+            message=args.message or "(dry-run)",
+            allow_secret=args.allow_secret,
+            dry_run=args.dry_run,
+        )
+
+    if args.cmd == "rm":
+        from cfg.interfaces.actions import rm as _rm
+
+        if not args.dry_run and not args.message:
+            raise ValueError("rm needs -m/--message (or --dry-run to preview)")
+        return _rm(engine, args.record, message=args.message or "(dry-run)", dry_run=args.dry_run, force=args.force)
+
     if args.cmd == "log":
         branch = _active_branch(engine.config, engine.env, args)
         if branch != engine.config.branches.default_branch:
@@ -683,7 +717,7 @@ def _load_json_any(path: str) -> Any:
         return json.load(f)
 
 
-_MUTATING_CMDS = {"commit", "set", "edit", "adopt", "import", "restore"}
+_MUTATING_CMDS = {"commit", "set", "edit", "adopt", "import", "restore", "add", "rm"}
 
 # Cheap, read-only commands safe to piggyback a throttled update check onto — never a write path,
 # so a version check never sits in front of a prod mutation.
