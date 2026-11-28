@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from cfg.core.config import SecretsConfig
-from cfg.core.engine import RecordRef, SecretBlocked, _set_dotted
+from cfg.core.engine import ListOp, RecordRef, SecretBlocked, _set_dotted
 from cfg.interfaces import actions
 
 from test_engine_safety import _engine
@@ -107,3 +107,94 @@ def test_assignments_from_payload_accepts_dict_and_list():
     assert ("a", 1) in from_dict and ("b.c", True) in from_dict
     from_list = actions._assignments_from_payload(["x=1"])
     assert from_list == [("x", 1)]
+
+
+# --- list operators (#49) -------------------------------------------------------------------
+
+
+def _orgs_engine(orgs=None):
+    doc = {"id": "flag", "mode": "on"}
+    if orgs is not None:
+        doc["orgs"] = orgs
+    engine, adapter = _engine(records={("demo", "flag"): doc})
+    engine.import_records(RecordRef("demo", "flag"), message="seed")
+    return engine, adapter
+
+
+def test_parse_list_operators():
+    got = actions.parse_assignments(["orgs+=abc", "orgs-=str:5", "n=1"])
+    assert got[0] == ("orgs", ListOp("append", "abc"))
+    assert got[1] == ("orgs", ListOp("remove", "5"))
+    assert got[2] == ("n", 1)
+
+
+def test_append_if_absent_and_several_in_one_commit():
+    engine, adapter = _orgs_engine(["a"])
+    result, _ = actions.set_fields(
+        engine, "demo:flag", actions.parse_assignments(["orgs+=b", "orgs+=a", "orgs+=c"]), message="add"
+    )
+    assert result["state"] == "committed"
+    assert adapter.records[("demo", "flag")]["orgs"] == ["a", "b", "c"]
+    assert adapter.history[-1]["seq"] == 2  # one commit, not three
+
+
+def test_append_creates_missing_array():
+    engine, adapter = _orgs_engine()
+    actions.set_fields(engine, "demo:flag", actions.parse_assignments(["rules.orgs+=x"]), message="add")
+    assert adapter.records[("demo", "flag")]["rules"] == {"orgs": ["x"]}
+
+
+def test_remove_all_occurrences_compares_coerced_values():
+    engine, adapter = _orgs_engine(["a", 5, "5", "a"])
+    actions.set_fields(engine, "demo:flag", actions.parse_assignments(["orgs-=a", "orgs-=5"]), message="rm")
+    assert adapter.records[("demo", "flag")]["orgs"] == ["5"]
+
+
+def test_remove_missing_value_is_noop():
+    engine, _ = _orgs_engine(["a"])
+    result, _ = actions.set_fields(engine, "demo:flag", actions.parse_assignments(["orgs-=zzz"]), message="rm")
+    assert result["state"] == "noop"
+
+
+def test_list_op_on_non_array_errors():
+    engine, _ = _orgs_engine()
+    with pytest.raises(ValueError, match="needs an array"):
+        actions.set_fields(engine, "demo:flag", actions.parse_assignments(["mode+=x"]), message="bad")
+
+
+def test_list_op_dry_run_shows_resulting_list():
+    engine, adapter = _orgs_engine(["a"])
+    result, _ = actions.set_fields(
+        engine, "demo:flag", actions.parse_assignments(["orgs+=b"]), message="x", dry_run=True
+    )
+    assert result["state"] == "would_commit"
+    assert result["changes"] == [{"path": "orgs", "op": "change", "before": ["a"], "after": ["a", "b"]}]
+    assert adapter.records[("demo", "flag")]["orgs"] == ["a"]
+
+
+def test_list_ops_from_mcp_payload_shapes():
+    engine, adapter = _orgs_engine(["a"])
+    actions.run_named_action("set", engine, {"record": "demo:flag", "assignments": {"orgs+=": "b", "orgs-=": "a"}, "message": "m"})
+    assert adapter.records[("demo", "flag")]["orgs"] == ["b"]
+    actions.run_named_action("set", engine, {
+        "record": "demo:flag",
+        "assignments": [{"field": "orgs", "op": "append", "value": "c"}],
+        "message": "m",
+    })
+    assert adapter.records[("demo", "flag")]["orgs"] == ["b", "c"]
+
+
+def test_dict_keys_ending_in_dash_are_plain_fields():
+    assert actions._assignments_from_payload({"a-": 1}) == [("a-", 1)]
+
+
+def test_set_refuses_when_live_moved_after_doc_was_built():
+    from cfg.adapters.base import StaleLive
+
+    engine, adapter = _orgs_engine(["a"])
+    doc, base = engine.build_commit_doc_with_base(RecordRef("demo", "flag"), actions.parse_assignments(["orgs+=b"]))
+    # a concurrent cfgit commit lands between building and committing
+    engine.commit(RecordRef("demo", "flag"), {"id": "flag", "mode": "on", "orgs": ["a", "z"]}, message="other")
+    with pytest.raises(StaleLive):
+        engine.commit(RecordRef("demo", "flag"), doc, message="mine", base_live_oid=base)
+    assert adapter.records[("demo", "flag")]["orgs"] == ["a", "z"]
