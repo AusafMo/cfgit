@@ -15,7 +15,7 @@ change it makes, and refuses to overwrite a change it did not record.
 </p>
 
 <p align="center">
-  <img src="docs/assets/cfgit-drift.gif" alt="Someone edits a record straight in Mongo; cfg status flags the drift, cfg set refuses to overwrite it and explains the fix, then adopt and the edit go through and status is clean" width="100%" />
+  <img src="docs/assets/cfgit-drift.gif" alt="Someone edits a record straight in Mongo; cfg status flags the drift, cfg set refuses to overwrite it and explains the fix, then adopt and the edit go through and status is clean" width="75%" />
 </p>
 
 ## What you get
@@ -60,14 +60,14 @@ db = "my-dev-db"
 ```
 
 ```bash
-cfg init && cfg doctor                          # set up history; check for secrets and big fields
-cfg import --all -m "initial import"            # start tracking
-cfg status                                      # drift?
+cfg init && cfg doctor                  # history store; secret / size check
+cfg import --all -m "initial import"    # start tracking
+cfg status                              # anything changed outside cfgit?
 cfg set agent_configs:planner model=fast --dry-run
 cfg set agent_configs:planner model=fast -m "faster planner"
 cfg log agent_configs:planner
 cfg restore agent_configs:planner @1 -m "roll back"
-cfg ui                                          # local web UI
+cfg ui                                  # local web UI
 ```
 
 ## Use it from an agent
