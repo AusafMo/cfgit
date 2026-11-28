@@ -73,10 +73,11 @@ cfg ui                                          # local web UI
 ## Use it from an agent
 
 <p align="center">
-  <a href="https://ausafmo.com/cfgit.html#install-claude-code"><img alt="Add to Claude Code" src="https://img.shields.io/badge/Claude_Code-Add_plugin-D97757?style=for-the-badge&logo=claude&logoColor=white"></a>&nbsp;
-  <a href="https://ausafmo.com/cfgit.html#install-codex"><img alt="Add to Codex" src="https://img.shields.io/badge/Codex-Add_plugin-111111?style=for-the-badge"></a>&nbsp;
-  <a href="https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3AsbW9uZ28scG9zdGdyZXNdIiwiY2ZnLW1jcCJdfQ%3D%3D"><img alt="Add to Cursor" src="https://img.shields.io/badge/Cursor-Add_MCP_server-111111?style=for-the-badge&logo=cursor&logoColor=white"></a>&nbsp;
-  <a href="https://github.com/AusafMo/cfgit/releases/latest/download/cfgit.mcpb"><img alt="Install in Claude Desktop" src="https://img.shields.io/badge/Claude_Desktop-Install_extension-D97757?style=for-the-badge&logo=claude&logoColor=white"></a>
+  <a href="https://ausafmo.com/cfgit.html#install-claude-code"><img alt="Add to Claude Code" src="https://img.shields.io/badge/Claude_Code-Add_plugin-EC5B2C?style=for-the-badge&labelColor=2B2420&logo=claude&logoColor=white" height="32"></a>&nbsp;&nbsp;
+  <a href="https://ausafmo.com/cfgit.html#install-codex"><img alt="Add to Codex" src="https://img.shields.io/badge/Codex-Add_plugin-EC5B2C?style=for-the-badge&labelColor=2B2420" height="32"></a>
+  <br>
+  <a href="https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3AsbW9uZ28scG9zdGdyZXNdIiwiY2ZnLW1jcCJdfQ%3D%3D"><img alt="Add to Cursor" src="https://img.shields.io/badge/Cursor-Add_MCP-EC5B2C?style=for-the-badge&labelColor=2B2420&logo=cursor&logoColor=white" height="32"></a>&nbsp;&nbsp;
+  <a href="https://github.com/AusafMo/cfgit/releases/latest/download/cfgit.mcpb"><img alt="Install in Claude Desktop" src="https://img.shields.io/badge/Claude_Desktop-Install-EC5B2C?style=for-the-badge&labelColor=2B2420&logo=claude&logoColor=white" height="32"></a>
 </p>
 
 Or from a terminal (each installs the MCP server and the cfgit skill):
@@ -101,7 +102,7 @@ What agents should know: [docs/AGENTS.md](docs/AGENTS.md).
 
 ## Documentation
 
-| | |
+| Doc | What's inside |
 |---|---|
 | [Guide](docs/GUIDE.md) | Why cfgit, setup, everyday flows, UI, agents, impact, safety model |
 | [Usage](docs/USAGE.md) | Every command with examples |
