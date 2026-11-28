@@ -78,9 +78,15 @@ Fields:
 - `name`: live collection or table name.
 - `id_field`: stable id field for the record.
 - `live_when`: selector for the live record when multiple rows or docs share an id.
-- `ignore_fields`: top-level fields ignored for hashing and writes.
-- `ignore_patterns`: top-level glob patterns ignored for hashing.
-- `ignore_paths`: reserved for path-level ignore support.
+- `ignore_fields`: top-level fields cfgit does not version.
+- `ignore_patterns`: top-level glob patterns cfgit does not version.
+- `ignore_paths`: dotted nested paths cfgit does not version (e.g. `meta.migrated_at`).
+
+Ignored content is left out of hashes, diffs, dry-runs and history comparisons, and cfgit
+never changes it: on every write (commit, bulk, import, restore, promote, merge) the live value
+is kept, a value sent in the payload is dropped, and an ignored field missing from the payload
+is not deleted. Use these for fields your application owns (timestamps, backups, migration
+markers).
 - `secret_fields`: dotted paths stripped from stored history.
 - `validate`: optional write-time validator, see below.
 - `promote_ignore`: dotted paths `cfg promote` never copies between envs (endpoints, keys,
