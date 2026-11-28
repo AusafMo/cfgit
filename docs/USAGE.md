@@ -168,16 +168,24 @@ document leaves as a file and comes back:
 - Every write path (`commit`, `--bulk-from`, `import --from`, `set`, `edit`, MCP) decodes those
   wrappers at any depth (`$date` also accepts epoch millis and `{"$numberLong": ...}`). Plain ISO
   strings are never guessed into dates.
-- A write that would replace a live datetime/decimal/ObjectId with another type (for example
-  an ISO string produced by `json.dumps(..., default=str)`) is refused with
+- Binary and UUID values travel as `{"$binary": {"base64": ..., "subType": ...}}` / `{"$uuid": ...}`.
+  On Postgres (jsonb cannot hold them) these two wrappers are stored as-is.
+- Because wrappers are decoded, a document that *stores* a literal `{"$date": ...}` object as
+  data (e.g. jsonb migrated with mongoexport) has it turned into a date on full-document writes
+  (`commit --from`, `edit`, `import --from`). `cfg set` leaves the rest of the doc untouched.
+- A write that would replace a live datetime/decimal/ObjectId/binary/UUID with another type (for
+  example an ISO string produced by `json.dumps(..., default=str)`) is refused with
   `TypeChangeBlocked`, listing every path. Hashes render both forms identically, so without the
   guard the change would be invisible in `diff` and `--dry-run`. `--allow-type-change` overrides
-  it and is recorded in history metadata (`allow_type_change`, `type_changes`).
+  it and is recorded in history metadata (`allow_type_change`, `type_changes`). Setting such a
+  field to `null` is allowed (that change is visible in the hash and the diff).
 - `diff` and `--dry-run` mark type-only changes, e.g. `change meta.at (datetime -> str)`.
 - `commit --bulk-from --dry-run` reports every blocked row as `type_change_blocked` instead of
   stopping at the first.
 
-Export files from 0.4.7 and earlier (`version: 1`) hold dates as plain strings; importing one
+Export files written by this version (`version: 2`) need cfgit 0.5 or later to import; older
+versions would write the `{"$date": ...}` wrappers literally. Export files from 0.4.7 and earlier
+(`version: 1`) hold dates as plain strings; importing one
 over records that hold real datetimes is refused by the guard. Convert those fields to
 `{"$date": ...}` first, or re-export with the current version.
 
@@ -223,9 +231,16 @@ cfg set feature_flags:new_router tags+=a tags+=b -m "two tags"         # several
 - `--dry-run` shows the resulting list.
 - The list is computed from the live document at write time. If the record changes between the
   read and the write (another `cfg set` on the same list, say), the commit refuses with
-  `changed_outside_cfgit` instead of dropping the other change; rerun it.
+  `stale_base` instead of dropping the other change; rerun the same command. `cfg edit` and
+  `cfg promote` get the same protection.
+- Matching is type-strict: `flags-=1` does not remove `true`, and Extended JSON values work
+  (`owners-={"$oid": "..."}`).
 - MCP / actions: `{"orgs+=": "abc123"}` or `[{"field": "orgs", "op": "append", "value": "abc123"}]`
   (`op` is `set`, `append` or `remove`).
+- For a full-document read-modify-write over MCP, pass the oid you read (`cfg_show` with ref
+  `=live`) as `expected_live_oid` to `cfg_commit`; it refuses with `stale_base` if live moved.
+- If `cfg edit` is refused because the record changed while your editor was open, your edited
+  document is saved to a temp file (`your_edit_saved_to`) so you can re-apply it.
 
 ## Create and delete records
 
@@ -250,11 +265,14 @@ is installed, it first scans other records for mentions of the id and refuses wi
 `deleted` in `status` and the UI; `cfg restore <record> @<seq>` re-inserts that version, and
 `cfg add` can create it again with history continuing from the tombstone.
 
-System-wide `restore --tag/--as-of` never resurrects or deletes on a tombstone: a record that
+Restoring a single record *to* a tombstone (`cfg restore <record> @<delete seq>`) is refused:
+a tombstone has no content to restore; use `cfg rm` to delete. `diff` treats a tombstone as an
+empty document. System-wide `restore --tag/--as-of` never resurrects or deletes on a tombstone: a record that
 was deleted at the target point is reported (`unchanged` or `deleted_at_target`) and left alone.
 
 Both are permission-checked as the actions `add` and `rm`, so a stricter env can make deletes
-admin-only with `admin_actions = ["rm"]`. Bulk forms are not supported yet.
+admin-only with `admin_actions = ["rm"]`. The reference check matches the id as a whole token
+(`router` does not match `new_router`). Bulk forms are not supported yet.
 
 ## Promote between environments
 
@@ -279,6 +297,12 @@ cfg promote --tag release-x --from dev --to prod -m "release x"             # ev
   deleted in the target.
 - `--dry-run` shows the field-level diff against the target, plus the records in the target that
   reference the id (when cfgit-impact is installed).
+- A storage `_id` is never copied: the target keeps its own (a new record gets a fresh one).
+- Permission action `promote` is checked in the target env on top of `commit`/`add`, so
+  `admin_actions = ["promote"]` restricts promotion specifically.
+- If the target record is written by someone else while the promote runs, it refuses with
+  `stale_base` instead of reverting that write; `--tag` stops at that record and reports
+  `partial` with what landed.
 
 ## Situational awareness
 

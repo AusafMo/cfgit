@@ -311,7 +311,7 @@ class PostgresAdapter:
                     stored.get("status"),
                     stored.get("created_at") or self.now(),
                     stored.get("updated_at") or stored.get("created_at") or self.now(),
-                    Jsonb(_jsonable(stored)),
+                    Jsonb(_ref_payload(stored)),
                 ],
             )
 
@@ -859,15 +859,32 @@ def _ident(value: str) -> str:
     return f'"{value}"'
 
 
-def _jsonable(value: Any) -> Any:
+def _ref_payload(stored: dict[str, Any]) -> dict[str, Any]:
+    # a branch commit's `doc` is record content: same canonical form as live, so a branch ->
+    # merge writes exactly what a direct commit would
+    payload = _jsonable_ref({k: v for k, v in stored.items() if k != "doc"})
+    if "doc" in stored:
+        payload["doc"] = _jsonable(stored["doc"])
+    return payload
+
+
+def _jsonable_ref(value: Any) -> Any:
+    # refs (branches, PRs) sort by these strings, so keep the sortable +00:00 form
+    return _jsonable(value, canonical=False)
+
+
+def _jsonable(value: Any, *, canonical: bool = True) -> Any:
     if isinstance(value, dict):
-        return {str(k): _jsonable(v) for k, v in value.items()}
+        return {str(k): _jsonable(v, canonical=canonical) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_jsonable(v) for v in value]
+        return [_jsonable(v, canonical=canonical) for v in value]
     if isinstance(value, datetime):
-        # the same string hashing renders, so a datetime written into jsonb reads back with
-        # the oid it was committed under (no phantom drift)
-        return canonical_datetime(value)
+        if canonical:
+            # the same string hashing renders, so a datetime written into jsonb reads back with
+            # the oid it was committed under (no phantom drift)
+            return canonical_datetime(value)
+        dt = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
     return value
 
 

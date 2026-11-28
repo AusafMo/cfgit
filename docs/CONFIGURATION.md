@@ -122,6 +122,9 @@ validate = { python = "flag_rules:validate" }           # fn(doc) -> list[str] o
   module can sit next to `.cfg.toml`. A validator that raises counts as a failure.
 - Restores validate the version with live `secret_fields` values put back, because that is what
   the adapter writes.
+- Commits validate the doc with live `secret_fields` values put back too (what is actually stored).
+- A validator that cannot load (missing schema file, jsonschema not installed, import error)
+  refuses writes with that reason; `--no-validate` still works, and `cfg doctor` reports it.
 - `--no-validate` (CLI) / `no_validate` (MCP) writes anyway for an emergency and records
   `validation_skipped`, the author, the reason and the problems in history metadata.
 - `cfg doctor` lists live documents that fail their validator under `validation_failures`.
@@ -166,7 +169,7 @@ operation:
               "record_id": "new_router", "seq": 3, "oid": "0d84...", "changed_paths": ["percent"]}]}
 ```
 
-`op` is `commit`, `add`, `delete`, `restore` or `merge`. With `include_values = true` each record
+`op` is `commit`, `add`, `delete`, `restore`, `merge` or `promote`. With `include_values = true` each record
 also carries `changes` (before/after; `secret_fields` and ignored fields are never included).
 A bulk operation sends one event listing every record it changed. Delivery is best effort: a
 failure or timeout (5s) is reported on stderr and never fails or rolls back the write. URLs may
