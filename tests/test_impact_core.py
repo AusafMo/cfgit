@@ -195,3 +195,16 @@ def test_legacy_cfg_impact_imports_alias_the_core_modules(monkeypatch: pytest.Mo
     assert overview is overview_mod.overview and references is overview_mod.references
     assert LegacyFactory is ImpactProviderFactory
     assert sys.modules["cfg_impact.code_refs"] is sys.modules["cfg.impact.code_refs"]
+
+
+def test_cli_prints_write_results_as_text_not_json(capsys) -> None:
+    from cfg.cli import main as cli
+
+    cli._emit({"state": "committed", "seq": 2, "oid": "a855f8f43e5f" * 4,
+               "warnings": [{"path": "starts", "warning": "looks like a date"}]},
+              json_mode=False, record="agent_configs:planner")
+    out = capsys.readouterr().out
+    assert out.startswith("agent_configs:planner: committed @2  a855f8f43e5f")
+    assert "warning: starts: looks like a date" in out and "{" not in out
+    cli._emit({"atomic": True, "reason": "ok"}, json_mode=False)
+    assert capsys.readouterr().out == "atomic: True\nreason: ok\n"

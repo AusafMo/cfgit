@@ -966,14 +966,96 @@ def _emit(value: Any, *, json_mode: bool, record: str | None = None, env: str | 
     if isinstance(value, list):
         for item in value:
             print(_format_item(item))
+            if isinstance(item, dict) and item.get("changes"):
+                print("  " + format_diff(item["changes"]).replace("\n", "\n  "))
+            for warning in (item.get("warnings") or []) if isinstance(item, dict) else []:
+                print(f"  warning: {warning['path']}: {warning['warning']}")
         _emit_result_remedy(value, record, env)
         return
     if isinstance(value, dict) and "text" in value and ("changes" in value or "secret_blocks" in value or "reachable" in value):
-        print(value["text"])
+        if value.get("state") and "changes" in value:
+            print(_human_result(value, record))  # a preview: say what it is, then the diff
+        else:
+            print(value["text"])
         _emit_result_remedy(value, record, env)
         return
-    print(_format_item(value))
+    if isinstance(value, dict) and "state" in value:
+        print(_human_result(value, record))
+        _emit_result_remedy(value, record, env)
+        return
+    print(_human_value(value))
     _emit_result_remedy(value, record, env)
+
+
+_DONE_WORDS = {
+    "committed": "committed", "added": "created", "restored": "restored", "restored_deleted": "restored (re-created)",
+    "adopted": "adopted", "imported": "imported", "deleted": "deleted", "merged": "merged", "tagged": "tagged",
+    "noop": "no change (already this version)", "unchanged": "no change", "would_commit": "would commit (dry run)",
+    "would_add": "would create (dry run)", "would_delete": "would delete (dry run)", "would_import": "would import (dry run)",
+    "would_adopt": "would adopt (dry run)", "would_restore": "would restore (dry run)", "dry_run": "dry run",
+}
+
+
+def _human_result(value: dict[str, Any], record: str | None) -> str:
+    """One readable block for a write/preview result instead of a JSON line: what happened to
+    which record (and version), then reasons, warnings, per-record results and the diff."""
+    rec = _record_from_dict(value) or value.get("record") or record
+    state = str(value.get("state"))
+    head = _DONE_WORDS.get(state, state.replace("_", " "))
+    if rec:
+        head = f"{rec}: {head}"
+    if value.get("seq") is not None:
+        head += f" @{value['seq']}"
+    if value.get("oid"):
+        head += f"  {str(value['oid'])[:12]}"
+    lines = [head]
+    for key in ("reason", "hint", "message"):
+        if value.get(key):
+            lines.append(f"  {value[key]}")
+    if value.get("from") and isinstance(value["from"], dict) and value["from"].get("env"):
+        src = value["from"]
+        lines.append(f"  from {src['env']}" + (f" @{src['seq']}" if src.get("seq") is not None else ""))
+    for item in value.get("blocked") or []:
+        lines.append(f"  blocked: {_format_item(item)}")
+    for item in value.get("failed") or []:
+        lines.append(f"  failed: {_format_item(item)}")
+    for item in value.get("results") or []:
+        lines.append(f"  {_format_item(item)}")
+    for rec_fields in value.get("records") or []:
+        if isinstance(rec_fields, dict) and rec_fields.get("fields"):
+            lines.append(f"  {rec_fields.get('record')}: would remove {', '.join(rec_fields['fields'])}")
+    impact = value.get("impact") or {}
+    refs = impact.get("affected_records") or []
+    code = impact.get("code_references") or []
+    if refs:
+        lines.append("  referenced by: " + ", ".join(f"{r['collection']}:{r['record_id']}" for r in refs))
+    for match in code:
+        lines.append(f"  code: {match.get('path', match.get('file'))}:{match['line']}  {match['text']}")
+    for warning in value.get("warnings") or []:
+        lines.append(f"  warning: {warning['path']}: {warning['warning']}" if isinstance(warning, dict) else f"  warning: {warning}")
+    if value.get("changes"):
+        lines.append("  " + format_diff(value["changes"]).replace("\n", "\n  "))
+    return "\n".join(lines)
+
+
+def _human_value(value: Any) -> str:
+    """Anything without a state (whoami, fsck, export, ...): `key: value` lines; nested values
+    as indented JSON. Not a one-line JSON dump."""
+    if is_dataclass(value):
+        value = asdict(value)
+    if not isinstance(value, dict):
+        return _format_item(value)
+    if {"collection", "record_id"} <= set(value) or not value:
+        return _format_item(value)
+    lines = []
+    for key, item in value.items():
+        item = _to_json(item)  # dataclasses and datetimes become plain JSON values first
+        if isinstance(item, (dict, list)):
+            rendered = json.dumps(_to_json(item), indent=2, sort_keys=True, ensure_ascii=False)
+            lines.append(f"{key}:\n  " + rendered.replace("\n", "\n  "))
+        else:
+            lines.append(f"{key}: {_to_json(item)}")
+    return "\n".join(lines)
 
 
 def _emit_result_remedy(value: Any, record: str | None = None, env: str | None = None) -> None:
