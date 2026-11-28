@@ -70,6 +70,7 @@ When the user has a datastore but no `.cfg.toml` yet, help them go from zero to 
      same commit path, so it refuses on drift exactly like `commit` (it is not a raw write).
      Add `--dry-run` to preview the field-level delta without writing.
    - For a hand edit of the whole doc, `cfg edit <record> -m "<message>"` opens it in $EDITOR.
+   - To move a change from dev to prod, use `cfg promote <record> --from dev --to prod --dry-run --json`, show the diff, then rerun with `-m` (never export/hand-edit/commit). Prod writes still need the user's explicit go.
    - To create a record, `cfg add <record> --from <file> -m "<message>" --json` (never a raw insert + import). To delete one, `cfg rm <record> -m "<message>" --json`; preview with `--dry-run` first. If it returns `blocked_by_references`, show the user `impact.affected_records` and ask before using `--force`. A deleted record shows as `deleted` in status and comes back with `cfg restore <record> @<seq>`.
    - For a large or scripted change, write the full target document to a temp JSON file.
    - Run `cfg commit <record> --from <file> -m "<message>" --json`.
@@ -116,6 +117,7 @@ If the cfgit MCP server is available, prefer its tools over shelling out:
 - `cfg_bulk_commit`
 - `cfg_set` for a few scalar field edits (routes through the drift-guarded commit path)
 - `cfg_add` to create a record (insert + version 1 in one transaction)
+- `cfg_promote` to copy a record (or a tag) from one env to another through the target env's rules; always `dry_run` first and show the diff
 - `cfg_rm` to delete a record (tombstone in history; refuses while other records reference it unless `force`)
 - `cfg_export`
 - `cfg_import` (pass `from_export` to restore a snapshot; `dry_run` to preview)

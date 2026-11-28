@@ -12,7 +12,9 @@ from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfi
 from cfg.core.authz import PermissionDenied, permission_role
 from cfg.core.config import ProjectConfig, load_config
 from cfg.core.diff import format_diff
-from cfg.core.engine import BranchingDisabled, Engine, ListOp, RecordRef, SecretBlocked, TypeChangeBlocked
+from cfg.core.engine import (
+    BranchingDisabled, Engine, ListOp, RecordRef, SecretBlocked, TypeChangeBlocked, promoted_doc,
+)
 from cfg.core.validation import ValidationFailed
 from cfg.core.identity import IdentityError, resolve_identity, resolve_self_asserted_author
 from cfg.core import remedy
@@ -41,21 +43,30 @@ def make_engine(ctx: ActionContext) -> Engine:
 
 
 def engine_for_project(project: ProjectConfig, *, env_name: str, author: str | None) -> Engine:
+    adapter = _adapter_for(project, env_name)
+    identity = resolve_identity(project.envs[env_name], adapter, explicit_author=author)
+    return Engine(project, adapter, env=env_name, identity=identity)
+
+
+def read_engine(project: ProjectConfig, env_name: str) -> Engine:
+    """An engine for reading another env (e.g. the source of `cfg promote`). It never writes,
+    so it does not resolve the caller's identity for that env."""
+    return Engine(project, _adapter_for(project, env_name), env=env_name, author="cfg-reader")
+
+
+def _adapter_for(project: ProjectConfig, env_name: str):
     if env_name not in project.envs:
         raise ValueError(f"unknown env: {env_name}")
     env = project.envs[env_name]
     if env.database == "mongo":
         from cfg.adapters.mongo import MongoAdapter
 
-        adapter = MongoAdapter(project=project, env_name=env_name)
-    elif env.database == "postgres":
+        return MongoAdapter(project=project, env_name=env_name)
+    if env.database == "postgres":
         from cfg.adapters.postgres import PostgresAdapter
 
-        adapter = PostgresAdapter(project=project, env_name=env_name)
-    else:
-        raise ValueError(f"unsupported database for v1 slice: {env.database}")
-    identity = resolve_identity(env, adapter, explicit_author=author)
-    return Engine(project, adapter, env=env_name, identity=identity)
+        return PostgresAdapter(project=project, env_name=env_name)
+    raise ValueError(f"unsupported database for v1 slice: {env.database}")
 
 
 def envelope(fn, *args, record: str | None = None, **kwargs) -> dict[str, Any]:
@@ -681,6 +692,126 @@ def rm(
     return result, code
 
 
+def promote(
+    engine: Engine,
+    record: str | None,
+    *,
+    from_env: str,
+    ref: str = "=live",
+    tag: str | None = None,
+    message: str,
+    allow_secret: bool = False,
+    allow_type_change: bool = False,
+    dry_run: bool = False,
+    source: Engine | None = None,
+) -> tuple[dict[str, Any], int]:
+    """Copy a record's version from `from_env` into this engine's env (the target), through the
+    target's normal commit/add path: its identity, permissions, validation, type guard and drift
+    guard all apply. `promote_ignore` / ignored / secret paths keep the target's values.
+    With `tag`, promotes every record tagged in the source (preflighted: any refusal stops the
+    batch before the first write)."""
+    if from_env == engine.env:
+        raise ValueError("promote needs different --from and --to envs")
+    src = source or read_engine(engine.config, from_env)
+    if tag:
+        if record:
+            raise ValueError("promote takes a record or --tag, not both")
+        return _promote_tag(engine, src, tag=tag, message=message, allow_secret=allow_secret,
+                            allow_type_change=allow_type_change, dry_run=dry_run)
+    if not record:
+        raise ValueError("promote needs a record or --tag")
+    result = _promote_one(engine, src, parse_record(record), ref=ref, message=message,
+                          allow_secret=allow_secret, allow_type_change=allow_type_change, dry_run=dry_run)
+    code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
+    return result, code
+
+
+def _promote_one(
+    target: Engine,
+    src: Engine,
+    record: RecordRef,
+    *,
+    ref: str,
+    message: str,
+    allow_secret: bool,
+    allow_type_change: bool,
+    dry_run: bool,
+) -> dict[str, Any]:
+    source = src.resolve_ref(record, ref)
+    if source.get("op") == "delete":
+        return {"collection": record.collection, "record_id": record.record_id, "state": "deleted_in_source",
+                "from": {"env": src.env, "seq": source.get("seq")}}
+    coll = target.config.collection(record.collection)
+    target_live = target.adapter.get_record(record.collection, record.record_id)
+    doc = promoted_doc(source["doc"], target_live, coll)
+    provenance = {"env": src.env, "ref": ref, "seq": source.get("seq"), "oid": source.get("oid")}
+    label = f"{record.collection}:{record.record_id}"
+    if target_live is None:
+        result = target.add(record, doc, message=message, allow_secret=allow_secret, dry_run=dry_run,
+                            extra_meta={"promoted_from": provenance})
+    elif dry_run:
+        result = target.commit_preview(record, doc, allow_secret=allow_secret, allow_type_change=allow_type_change)
+    else:
+        result = target.commit(record, doc, message=message, allow_secret=allow_secret,
+                               allow_type_change=allow_type_change, extra_meta={"promoted_from": provenance})
+    try:
+        from cfg_impact.overview import references
+    except ImportError:
+        impact_info: dict[str, Any] = {"available": False}
+    else:
+        impact_info = {"available": True, "affected_records": references(target, label)}
+    return {"collection": record.collection, "record_id": record.record_id, **result,
+            "from": provenance, "to": target.env, "impact": impact_info}
+
+
+def _promote_tag(
+    target: Engine,
+    src: Engine,
+    *,
+    tag: str,
+    message: str,
+    allow_secret: bool,
+    allow_type_change: bool,
+    dry_run: bool,
+) -> tuple[dict[str, Any], int]:
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in src.adapter.query_history(tag=tag, limit=None, order="desc", with_doc=False):
+        key = (row["collection"], row["record_id"])
+        if key not in latest or int(row["seq"]) > int(latest[key]["seq"]):
+            latest[key] = row
+    if not latest:
+        raise NoSuchConfig(f"tag not found in {src.env}: {tag}")
+    items = [(RecordRef(c, r), f"@{row['seq']}") for (c, r), row in sorted(latest.items())]
+    opts = {"message": message, "allow_secret": allow_secret, "allow_type_change": allow_type_change}
+    # preflight every record before writing any
+    previews: list[dict[str, Any]] = []
+    blocked: list[dict[str, Any]] = []
+    for record, ref in items:
+        try:
+            preview = _promote_one(target, src, record, ref=ref, dry_run=True, **opts)
+        except Exception as exc:
+            blocked.append({"collection": record.collection, "record_id": record.record_id, "state": "failed",
+                            "error": str(exc), "error_type": exc.__class__.__name__})
+            continue
+        if preview.get("state") == "changed_outside_cfgit":
+            blocked.append(preview)
+        previews.append(preview)
+    if blocked:
+        return {"state": "blocked", "tag": tag, "failed": blocked, "results": []}, EXIT_DIRTY
+    if dry_run:
+        return {"state": "dry_run", "tag": tag, "results": previews}, EXIT_OK
+    results: list[dict[str, Any]] = []
+    for offset, (record, ref) in enumerate(items):
+        try:
+            results.append(_promote_one(target, src, record, ref=ref, dry_run=False, **opts))
+        except Exception as exc:
+            pending = [f"{r.collection}:{r.record_id}" for r, _ in items[offset + 1:]]
+            failed = [{"collection": record.collection, "record_id": record.record_id, "state": "failed",
+                       "error": str(exc), "error_type": exc.__class__.__name__}]
+            return {"state": "partial", "tag": tag, "results": results, "failed": failed, "pending": pending}, EXIT_STORAGE
+    return {"state": "promoted", "tag": tag, "results": results}, EXIT_OK
+
+
 def impact(
     engine: Engine,
     record: str,
@@ -802,6 +933,18 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             message=str(payload.get("message") or ""),
             dry_run=bool(payload.get("dry_run")),
             force=bool(payload.get("force")),
+        )
+    if name == "promote":
+        return promote(
+            engine,
+            _blank_to_none(payload.get("record")),
+            from_env=_required(payload, "from_env"),
+            ref=str(payload.get("ref") or "=live"),
+            tag=_blank_to_none(payload.get("tag")),
+            message=str(payload.get("message") or ""),
+            allow_secret=bool(payload.get("allow_secret")),
+            allow_type_change=bool(payload.get("allow_type_change")),
+            dry_run=bool(payload.get("dry_run")),
         )
     if name == "log":
         return log(

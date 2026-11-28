@@ -91,7 +91,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
     try:
         project = load_config(args.config_file)
-        engine = _engine(project, args.env, author=args.author)
+        # promote writes to --to, so that is the env whose identity/permissions/warnings apply
+        engine = _engine(project, args.to_env if args.cmd == "promote" else args.env, author=args.author)
         engine.skip_validation = bool(getattr(args, "no_validate", False))
         _warn_open_mode(engine, args)
         result, code = _dispatch(engine, args)
@@ -264,6 +265,19 @@ def _parser() -> argparse.ArgumentParser:
     p_rm.add_argument("-m", "--message")
     p_rm.add_argument("--dry-run", action="store_true", help="show what would be deleted and who references it")
     p_rm.add_argument("--force", action="store_true", help="delete even if other records mention this id")
+
+    p_promote = sub.add_parser("promote", help="copy a record's version from one env to another")
+    p_promote.add_argument("record", nargs="?")
+    p_promote.add_argument("--from", dest="from_env", required=True, help="source env")
+    p_promote.add_argument("--to", dest="to_env", required=True, help="target env (written through its own rules)")
+    p_promote.add_argument("--ref", default="=live", help="source version: =live (default), @<seq>, tag:<name>, oid")
+    p_promote.add_argument("--tag", help="promote every record carrying this tag in the source env")
+    p_promote.add_argument("-m", "--message")
+    p_promote.add_argument("--dry-run", action="store_true", help="show the target diff and impact without writing")
+    p_promote.add_argument("--allow-secret", action="store_true")
+    p_promote.add_argument("--allow-type-change", action="store_true",
+                           help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
+    p_promote.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_log = sub.add_parser("log")
     p_log.add_argument("record", nargs="?")
@@ -574,6 +588,23 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             dry_run=args.dry_run,
         )
 
+    if args.cmd == "promote":
+        from cfg.interfaces.actions import promote as _promote
+
+        if not args.dry_run and not args.message:
+            raise ValueError("promote needs -m/--message (or --dry-run to preview)")
+        return _promote(
+            engine,
+            args.record,
+            from_env=args.from_env,
+            ref=args.ref,
+            tag=args.tag,
+            message=args.message or "(dry-run)",
+            allow_secret=args.allow_secret,
+            allow_type_change=args.allow_type_change,
+            dry_run=args.dry_run,
+        )
+
     if args.cmd == "rm":
         from cfg.interfaces.actions import rm as _rm
 
@@ -728,7 +759,7 @@ def _load_json_any(path: str) -> Any:
         return json.load(f)
 
 
-_MUTATING_CMDS = {"commit", "set", "edit", "adopt", "import", "restore", "add", "rm"}
+_MUTATING_CMDS = {"commit", "set", "edit", "adopt", "import", "restore", "add", "rm", "promote"}
 
 # Cheap, read-only commands safe to piggyback a throttled update check onto — never a write path,
 # so a version check never sits in front of a prod mutation.
