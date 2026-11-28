@@ -524,6 +524,12 @@ class MongoAdapter:
     def now(self) -> datetime:
         return datetime.now(timezone.utc)
 
+    def extended_json_hooks(self) -> dict[str, Any]:
+        """Builders for Extended JSON wrappers that need BSON types (see cfg.core.codec)."""
+        from bson import Decimal128, ObjectId
+
+        return {"$oid": ObjectId, "$numberDecimal": Decimal128}
+
     def _runtime_query(self, collection: str, record_id: str) -> dict[str, Any]:
         coll = self.project.collection(collection)
         return {coll.id_field: record_id, **coll.live_when}

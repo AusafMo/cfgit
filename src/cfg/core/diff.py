@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from cfg.core.codec import value_kind
+
 
 def diff_values(before: Any, after: Any, path: str = "") -> list[dict[str, Any]]:
     if before == after:
@@ -20,7 +22,11 @@ def diff_values(before: Any, after: Any, path: str = "") -> list[dict[str, Any]]
             else:
                 changes.extend(diff_values(before[key], after[key], child_path))
         return changes
-    return [{"path": path or "$", "op": "change", "before": before, "after": after}]
+    change: dict[str, Any] = {"path": path or "$", "op": "change", "before": before, "after": after}
+    before_kind, after_kind = value_kind(before), value_kind(after)
+    if before_kind != after_kind and not {before_kind, after_kind} <= {"number"}:
+        change["type_change"] = f"{before_kind} -> {after_kind}"
+    return [change]
 
 
 def format_diff(changes: list[dict[str, Any]]) -> str:
@@ -28,7 +34,8 @@ def format_diff(changes: list[dict[str, Any]]) -> str:
         return "no changes"
     lines: list[str] = []
     for change in changes:
-        lines.append(f"{change['op']} {change['path']}")
+        type_note = f" ({change['type_change']})" if change.get("type_change") else ""
+        lines.append(f"{change['op']} {change['path']}{type_note}")
         if change["op"] != "add":
             lines.append(f"  before: {_short(change['before'])}")
         if change["op"] != "remove":

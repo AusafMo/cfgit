@@ -12,7 +12,7 @@ from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfi
 from cfg.core.authz import PermissionDenied, permission_role
 from cfg.core.config import ProjectConfig, load_config
 from cfg.core.diff import format_diff
-from cfg.core.engine import BranchingDisabled, Engine, RecordRef, SecretBlocked
+from cfg.core.engine import BranchingDisabled, Engine, RecordRef, SecretBlocked, TypeChangeBlocked
 from cfg.core.identity import IdentityError, resolve_identity, resolve_self_asserted_author
 from cfg.core import remedy
 
@@ -237,14 +237,17 @@ def import_from_file(
     *,
     message: str,
     allow_secret: bool = False,
+    allow_type_change: bool = False,
     dry_run: bool = False,
 ) -> tuple[dict[str, Any], int]:
     """Restore documents from a `cfg export` artifact by writing them back through the
     drift-guarded bulk-commit path (preflights the whole batch; applies none on any drift)."""
     items = _export_items_to_commit(export_obj)
     if dry_run:
-        return bulk_commit_preview(engine, items), EXIT_OK
-    result = engine.commit_many(items, message=message, allow_secret=allow_secret)
+        return bulk_commit_preview(engine, items, allow_type_change=allow_type_change), EXIT_OK
+    result = engine.commit_many(
+        items, message=message, allow_secret=allow_secret, allow_type_change=allow_type_change
+    )
     return result, bulk_commit_exit_code(result)
 
 
@@ -280,6 +283,7 @@ def commit(
     *,
     message: str,
     allow_secret: bool = False,
+    allow_type_change: bool = False,
     branch: str | None = None,
     dry_run: bool = False,
 ) -> tuple[dict[str, Any], int]:
@@ -287,11 +291,19 @@ def commit(
     if dry_run:
         if on_branch:
             raise ValueError("--dry-run is only supported on the main-branch commit path")
-        result = engine.commit_preview(parse_record(record), doc, allow_secret=allow_secret)
+        result = engine.commit_preview(
+            parse_record(record), doc, allow_secret=allow_secret, allow_type_change=allow_type_change
+        )
     elif on_branch:
-        result = engine.branch_commit(branch, parse_record(record), doc, message=message, allow_secret=allow_secret)
+        result = engine.branch_commit(
+            branch, parse_record(record), doc, message=message,
+            allow_secret=allow_secret, allow_type_change=allow_type_change,
+        )
     else:
-        result = engine.commit(parse_record(record), doc, message=message, allow_secret=allow_secret)
+        result = engine.commit(
+            parse_record(record), doc, message=message,
+            allow_secret=allow_secret, allow_type_change=allow_type_change,
+        )
     code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
     return result, code
 
@@ -303,6 +315,7 @@ def set_fields(
     *,
     message: str,
     allow_secret: bool = False,
+    allow_type_change: bool = False,
     dry_run: bool = False,
 ) -> tuple[dict[str, Any], int]:
     """Fast-path scalar edit: fetch live, apply dotted assignments, route through the SAME
@@ -312,9 +325,11 @@ def set_fields(
         raise ValueError("set needs at least one field=value")
     doc = engine.build_commit_doc(ref, assignments)
     if dry_run:
-        result = engine.commit_preview(ref, doc, allow_secret=allow_secret)
+        result = engine.commit_preview(ref, doc, allow_secret=allow_secret, allow_type_change=allow_type_change)
         return result, EXIT_OK
-    result = engine.commit(ref, doc, message=message, allow_secret=allow_secret)
+    result = engine.commit(
+        ref, doc, message=message, allow_secret=allow_secret, allow_type_change=allow_type_change
+    )
     code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
     return result, code
 
@@ -371,6 +386,7 @@ def bulk_commit(
     *,
     message: str,
     allow_secret: bool = False,
+    allow_type_change: bool = False,
     branch: str | None = None,
     dry_run: bool = False,
 ) -> tuple[dict[str, Any], int]:
@@ -378,27 +394,43 @@ def bulk_commit(
     if dry_run:
         if branch and branch != engine.config.branches.default_branch:
             raise ValueError("--dry-run is only supported on the main-branch commit path")
-        return bulk_commit_preview(engine, parsed), EXIT_OK
+        return bulk_commit_preview(engine, parsed, allow_type_change=allow_type_change), EXIT_OK
     if branch and branch != engine.config.branches.default_branch:
-        result = engine.branch_commit_many(branch, parsed, message=message, allow_secret=allow_secret)
+        result = engine.branch_commit_many(
+            branch, parsed, message=message, allow_secret=allow_secret, allow_type_change=allow_type_change
+        )
     else:
-        result = engine.commit_many(parsed, message=message, allow_secret=allow_secret)
+        result = engine.commit_many(
+            parsed, message=message, allow_secret=allow_secret, allow_type_change=allow_type_change
+        )
     return result, bulk_commit_exit_code(result)
 
 
 def bulk_commit_preview(
-    engine: Engine, items: list[tuple[RecordRef, dict[str, Any]]]
+    engine: Engine,
+    items: list[tuple[RecordRef, dict[str, Any]]],
+    *,
+    allow_type_change: bool = False,
 ) -> dict[str, Any]:
     """Dry-run a bulk commit: preview each record without writing. Aggregates per-record
     would_commit / noop / changed_outside_cfgit so the operator sees the whole blast radius of a
     collection-scale replace before applying it. Mirrors commit_many's per-record semantics."""
     results: list[dict[str, Any]] = []
-    would_change = drift = noop = 0
+    would_change = drift = noop = type_blocked = 0
     for ref, doc in items:
         try:
-            preview = engine.commit_preview(ref, doc)
+            preview = engine.commit_preview(ref, doc, allow_type_change=allow_type_change)
         except NoSuchConfig:
             results.append({"record": f"{ref.collection}:{ref.record_id}", "state": "missing"})
+            continue
+        except TypeChangeBlocked as exc:
+            # report every affected row instead of stopping at the first one
+            type_blocked += 1
+            results.append({
+                "record": f"{ref.collection}:{ref.record_id}",
+                "state": "type_change_blocked",
+                "type_changes": exc.type_changes,
+            })
             continue
         state = preview.get("state")
         if state == "would_commit":
@@ -410,7 +442,13 @@ def bulk_commit_preview(
         results.append({"record": f"{ref.collection}:{ref.record_id}", **preview})
     return {
         "state": "dry_run",
-        "summary": {"total": len(items), "would_commit": would_change, "drift": drift, "noop": noop},
+        "summary": {
+            "total": len(items),
+            "would_commit": would_change,
+            "drift": drift,
+            "noop": noop,
+            "type_change_blocked": type_blocked,
+        },
         "results": results,
     }
 
@@ -586,6 +624,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
                 payload.get("export") if payload.get("export") is not None else payload.get("from"),
                 message=str(payload.get("message") or "import from export file"),
                 allow_secret=bool(payload.get("allow_secret")),
+                allow_type_change=bool(payload.get("allow_type_change")),
                 dry_run=bool(payload.get("dry_run")),
             )
         return import_records(
@@ -611,6 +650,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
                 payload.get("items"),
                 message=str(payload.get("message") or "commit"),
                 allow_secret=bool(payload.get("allow_secret")),
+                allow_type_change=bool(payload.get("allow_type_change")),
                 branch=_blank_to_none(payload.get("branch")),
                 dry_run=bool(payload.get("dry_run")),
             )
@@ -620,6 +660,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             _doc(payload.get("doc")),
             message=str(payload.get("message") or "commit"),
             allow_secret=bool(payload.get("allow_secret")),
+            allow_type_change=bool(payload.get("allow_type_change")),
             branch=_blank_to_none(payload.get("branch")),
             dry_run=bool(payload.get("dry_run")),
         )
@@ -630,6 +671,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             _assignments_from_payload(payload.get("assignments")),
             message=str(payload.get("message") or "set fields"),
             allow_secret=bool(payload.get("allow_secret")),
+            allow_type_change=bool(payload.get("allow_type_change")),
             dry_run=bool(payload.get("dry_run")),
         )
     if name in {"bulk_commit", "commit_many"}:
@@ -638,6 +680,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             payload.get("items"),
             message=str(payload.get("message") or "bulk commit"),
             allow_secret=bool(payload.get("allow_secret")),
+            allow_type_change=bool(payload.get("allow_type_change")),
             branch=_blank_to_none(payload.get("branch")),
             dry_run=bool(payload.get("dry_run")),
         )

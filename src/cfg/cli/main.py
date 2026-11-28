@@ -13,6 +13,7 @@ from typing import Any
 
 from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfig, StaleHead, StaleLive
 from cfg.core.authz import PermissionDenied, permission_role
+from cfg.core.codec import encode_extended_json
 from cfg.core.config import ProjectConfig, load_config
 from cfg.core.diff import format_diff
 from cfg.core.engine import BranchingDisabled, Engine, RecordRef, SecretBlocked
@@ -170,6 +171,8 @@ def _parser() -> argparse.ArgumentParser:
                           help="restore documents from a `cfg export` file (writes via the drift-guarded bulk-commit path)")
     p_import.add_argument("-m", "--message", default="initial import")
     p_import.add_argument("--allow-secret", action="store_true")
+    p_import.add_argument("--allow-type-change", action="store_true",
+                        help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
     p_import.add_argument("--dry-run", action="store_true", help="with --from: preview the bulk write without applying")
 
     p_export = sub.add_parser("export", help="dump live documents to a portable, re-importable JSON snapshot")
@@ -216,6 +219,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     p_commit.add_argument("-m", "--message")
     p_commit.add_argument("--allow-secret", action="store_true")
+    p_commit.add_argument("--allow-type-change", action="store_true",
+                        help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
     p_commit.add_argument(
         "--dry-run",
         action="store_true",
@@ -228,12 +233,16 @@ def _parser() -> argparse.ArgumentParser:
                        help="dotted paths, JSON-coerced (enabled=true, n=5); str: forces a string (v=str:1.0)")
     p_set.add_argument("-m", "--message")
     p_set.add_argument("--allow-secret", action="store_true")
+    p_set.add_argument("--allow-type-change", action="store_true",
+                        help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
     p_set.add_argument("--dry-run", action="store_true", help="preview the delta without writing")
 
     p_edit = sub.add_parser("edit", help="open the live document in $EDITOR and commit the delta")
     p_edit.add_argument("record")
     p_edit.add_argument("-m", "--message")
     p_edit.add_argument("--allow-secret", action="store_true")
+    p_edit.add_argument("--allow-type-change", action="store_true",
+                        help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
 
     p_log = sub.add_parser("log")
     p_log.add_argument("record", nargs="?")
@@ -361,6 +370,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
                 _load_json_any(args.from_file),
                 message=args.message if args.message != "initial import" else "import from export file",
                 allow_secret=args.allow_secret,
+                allow_type_change=args.allow_type_change,
                 dry_run=args.dry_run,
             )
         if not args.all and not args.record:
@@ -443,7 +453,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             if args.dry_run:
                 if branch != engine.config.branches.default_branch:
                     raise ValueError("--dry-run is only supported on the main-branch commit path")
-                return bulk_commit_preview(engine, items), EXIT_OK
+                return bulk_commit_preview(engine, items, allow_type_change=args.allow_type_change), EXIT_OK
             if not args.message:
                 raise ValueError("bulk commit needs -m/--message")
             if branch != engine.config.branches.default_branch:
@@ -452,12 +462,14 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
                     items,
                     message=args.message,
                     allow_secret=args.allow_secret,
+                    allow_type_change=args.allow_type_change,
                 )
             else:
                 result = engine.commit_many(
                     items,
                     message=args.message,
                     allow_secret=args.allow_secret,
+                    allow_type_change=args.allow_type_change,
                 )
             return result, bulk_commit_exit_code(result)
         if not args.record or not args.from_file:
@@ -470,6 +482,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
                 _parse_record(args.record),
                 doc,
                 allow_secret=args.allow_secret,
+                allow_type_change=args.allow_type_change,
             )
             return result, EXIT_OK
         if not args.message:
@@ -481,6 +494,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
                 doc,
                 message=args.message,
                 allow_secret=args.allow_secret,
+                allow_type_change=args.allow_type_change,
             )
         else:
             result = engine.commit(
@@ -488,6 +502,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
                 doc,
                 message=args.message,
                 allow_secret=args.allow_secret,
+                allow_type_change=args.allow_type_change,
             )
         code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
         return result, code
@@ -503,6 +518,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             parse_assignments(args.assignments),
             message=args.message or "(dry-run)",
             allow_secret=args.allow_secret,
+            allow_type_change=args.allow_type_change,
             dry_run=args.dry_run,
         )
 
@@ -514,7 +530,10 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
         if live is None:
             raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
         edited = _edit_in_editor(live)
-        result = engine.commit(ref, edited, message=args.message, allow_secret=args.allow_secret)
+        result = engine.commit(
+            ref, edited, message=args.message,
+            allow_secret=args.allow_secret, allow_type_change=args.allow_type_change,
+        )
         code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
         return result, code
 
@@ -701,13 +720,14 @@ def _warn_open_mode(engine: Engine, args: argparse.Namespace) -> None:
 
 
 def _edit_in_editor(doc: dict[str, Any]) -> dict[str, Any]:
-    """Write `doc` as pretty JSON to a temp file, open it in $EDITOR, and reparse on save."""
+    """Write `doc` as pretty Extended JSON to a temp file, open it in $EDITOR, and reparse on
+    save. Dates appear as {"$date": ...} so they keep their type; commit decodes them."""
     import subprocess
     import tempfile
 
     editor = os.environ.get("CFG_EDITOR") or os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
-        tf.write(json.dumps(_to_json(doc), indent=2, sort_keys=True))
+        tf.write(json.dumps(_to_json(encode_extended_json(doc)), indent=2, sort_keys=True))
         temp_path = tf.name
     try:
         proc = subprocess.run([*editor.split(), temp_path])
