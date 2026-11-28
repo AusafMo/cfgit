@@ -233,7 +233,9 @@ cfg set modelgarden_models:openai/gpt-4o-mini enabled=true retry.max=3 -m "enabl
 ```
 
 Values are JSON-coerced (`enabled=true` → bool, `n=5` → int, `tags=["a","b"]` → list);
-prefix with `str:` to force a string (`version=str:1.0`). Use `cfg edit <record>` to hand-edit
+prefix with `str:` to force a string (`version=str:1.0`). Edit one element of a list without
+copying the whole list: `orgs+=abc123` appends it if absent (creating the array if the field is
+missing) and `orgs-=abc123` removes every occurrence. Use `cfg edit <record>` to hand-edit
 the whole document in `$EDITOR`.
 
 Commit a full JSON document (add `--dry-run` to preview the field-level delta and exit
@@ -388,7 +390,7 @@ cfg commit <record> --from <file.json> -m "message"
 cfg commit <record> --from <file.json> --dry-run
 cfg commit --bulk-from <batch.json> -m "message"
 cfg commit --bulk-from <batch.json> --dry-run
-cfg set <record> field=value nested.field=value -m "message"
+cfg set <record> field=value nested.field=value list+=item list-=item -m "message"
 cfg edit <record> -m "message"
 cfg branch list
 cfg branch create <name> --from main

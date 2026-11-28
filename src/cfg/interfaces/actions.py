@@ -12,7 +12,7 @@ from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfi
 from cfg.core.authz import PermissionDenied, permission_role
 from cfg.core.config import ProjectConfig, load_config
 from cfg.core.diff import format_diff
-from cfg.core.engine import BranchingDisabled, Engine, RecordRef, SecretBlocked, TypeChangeBlocked
+from cfg.core.engine import BranchingDisabled, Engine, ListOp, RecordRef, SecretBlocked, TypeChangeBlocked
 from cfg.core.identity import IdentityError, resolve_identity, resolve_self_asserted_author
 from cfg.core import remedy
 
@@ -323,30 +323,41 @@ def set_fields(
     ref = parse_record(record)
     if not assignments:
         raise ValueError("set needs at least one field=value")
-    doc = engine.build_commit_doc(ref, assignments)
+    doc, base_live_oid = engine.build_commit_doc_with_base(ref, assignments)
     if dry_run:
         result = engine.commit_preview(ref, doc, allow_secret=allow_secret, allow_type_change=allow_type_change)
         return result, EXIT_OK
     result = engine.commit(
-        ref, doc, message=message, allow_secret=allow_secret, allow_type_change=allow_type_change
+        ref, doc, message=message, allow_secret=allow_secret, allow_type_change=allow_type_change,
+        base_live_oid=base_live_oid,
     )
     code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
     return result, code
 
 
 def parse_assignments(pairs: list[str]) -> list[tuple[str, Any]]:
-    """Parse `field=value` tokens. Values are JSON-coerced (true/5/["a"] type naturally); a
-    `str:` prefix forces a string literal (e.g. version=str:1.0)."""
+    """Parse `field=value`, `field+=value` (append to a list if absent) and `field-=value`
+    (remove every equal element) tokens. Values are JSON-coerced (true/5/["a"] type
+    naturally); a `str:` prefix forces a string literal (e.g. version=str:1.0, ids-=str:5)."""
     out: list[tuple[str, Any]] = []
     for pair in pairs:
         if "=" not in pair:
             raise ValueError(f"expected field=value, got {pair!r}")
         field, raw = pair.split("=", 1)
-        field = field.strip()
-        if not field:
-            raise ValueError(f"empty field name in {pair!r}")
-        out.append((field, _coerce_value(raw)))
+        out.append(_assignment(field, _coerce_value(raw), pair))
     return out
+
+
+def _assignment(field: str, value: Any, source: Any) -> tuple[str, Any]:
+    field = field.strip()
+    op = None
+    if field.endswith("+"):
+        field, op = field[:-1].rstrip(), "append"
+    elif field.endswith("-"):
+        field, op = field[:-1].rstrip(), "remove"
+    if not field:
+        raise ValueError(f"empty field name in {source!r}")
+    return (field, ListOp(op, value)) if op else (field, value)
 
 
 def _coerce_value(raw: str) -> Any:
@@ -366,16 +377,28 @@ def _assignments_from_payload(value: Any) -> list[tuple[str, Any]]:
     if isinstance(value, str):
         value = json.loads(value)
     if isinstance(value, dict):
-        return [(str(k), v) for k, v in value.items()]
+        # {"orgs+=": "abc"} / {"orgs-=": "abc"} are list edits, like the CLI tokens
+        out: list[tuple[str, Any]] = []
+        for key, val in value.items():
+            key = str(key)
+            if key.endswith(("+=", "-=")):
+                out.append(_assignment(key[:-1], val, key))
+            else:
+                out.append((key, val))
+        return out
     if isinstance(value, list):
         if all(isinstance(item, str) for item in value):
             return parse_assignments(value)
-        # list of {field, value} objects
-        out: list[tuple[str, Any]] = []
+        # list of {field, value, op?} objects; op is "set" (default), "append" or "remove"
+        out = []
         for item in value:
             if not isinstance(item, dict) or "field" not in item:
                 raise ValueError("each assignment needs a 'field' (and 'value')")
-            out.append((str(item["field"]), item.get("value")))
+            op = str(item.get("op") or "set")
+            if op not in {"set", "append", "remove"}:
+                raise ValueError(f"assignment op must be set, append or remove, got {op!r}")
+            field_name, val = str(item["field"]), item.get("value")
+            out.append((field_name, ListOp(op, val)) if op != "set" else (field_name, val))
         return out
     raise ValueError("assignments must be a mapping, a list, or a JSON string")
 
