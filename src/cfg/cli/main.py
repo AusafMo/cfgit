@@ -159,6 +159,7 @@ def _parser() -> argparse.ArgumentParser:
     p_branch_create.add_argument("-m", "--message", default=None)
     p_branch_delete = branch_sub.add_parser("delete")
     p_branch_delete.add_argument("name")
+    p_branch_delete.add_argument("--dry-run", action="store_true", help="show what would be deleted; delete nothing")
 
     p_switch = sub.add_parser("switch")
     p_switch.add_argument("name")
@@ -178,6 +179,7 @@ def _parser() -> argparse.ArgumentParser:
     p_pr_merge = pr_sub.add_parser("merge")
     p_pr_merge.add_argument("id")
     p_pr_merge.add_argument("-m", "--message", default=None)
+    p_pr_merge.add_argument("--dry-run", action="store_true", help="run every merge check and show each record's change; write nothing")
     p_pr_merge.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_import = sub.add_parser("import")
@@ -395,7 +397,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
         if args.branch_cmd == "create":
             return engine.branch_create(args.name, from_branch=args.from_branch, message=args.message), EXIT_OK
         if args.branch_cmd == "delete":
-            return engine.branch_delete(args.name), EXIT_OK
+            return engine.branch_delete(args.name, dry_run=args.dry_run), EXIT_OK
         raise ValueError(f"unknown branch command: {args.branch_cmd}")
 
     if args.cmd == "switch":
@@ -413,7 +415,9 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
         if args.pr_cmd == "close":
             return engine.pr_close(args.id), EXIT_OK
         if args.pr_cmd == "merge":
-            return engine.pr_merge(args.id, message=args.message), EXIT_OK
+            from cfg.interfaces.actions import pr_merge as pr_merge_action
+
+            return pr_merge_action(engine, args.id, message=args.message, dry_run=args.dry_run)
         raise ValueError(f"unknown PR command: {args.pr_cmd}")
 
     if args.cmd == "import":
@@ -509,7 +513,10 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             items = parse_bulk_commit_items(_load_json_any(args.bulk_from_file))
             if args.dry_run:
                 if branch != engine.config.branches.default_branch:
-                    raise ValueError("--dry-run is only supported on the main-branch commit path")
+                    result = engine.branch_commit_many(branch, items, message=args.message or "", dry_run=True,
+                                                       allow_secret=args.allow_secret,
+                                                       allow_type_change=args.allow_type_change)
+                    return result, bulk_commit_exit_code(result)
                 return bulk_commit_preview(engine, items, allow_type_change=args.allow_type_change), EXIT_OK
             if not args.message:
                 raise ValueError("bulk commit needs -m/--message")
@@ -534,7 +541,9 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
         doc = _load_json_file(args.from_file)
         if getattr(args, "dry_run", False):
             if branch != engine.config.branches.default_branch:
-                raise ValueError("--dry-run is only supported on the main-branch commit path")
+                return engine.branch_commit(branch, _parse_record(args.record), doc, message=args.message or "",
+                                            allow_secret=args.allow_secret,
+                                            allow_type_change=args.allow_type_change, dry_run=True), EXIT_OK
             result = engine.commit_preview(
                 _parse_record(args.record),
                 doc,

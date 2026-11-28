@@ -361,8 +361,13 @@ Open and merge a PR:
 cfg pr create --base main --head router-test -m "review router"
 cfg pr list
 cfg pr show <pr-id>
+cfg pr merge <pr-id> --dry-run   # every merge check + each record's change; writes nothing
 cfg pr merge <pr-id>
 ```
+
+Previews exist for the other branch writes too: `cfg --branch <b> commit ... --dry-run` shows
+the change against the branch's current draft (or main), and `cfg branch delete <b> --dry-run`
+lists the draft commits and records that would go.
 
 `cfg pr merge` is the only branch/PR command that mutates runtime. It writes a
 normal canonical history entry with `op = "merge"` and source PR metadata. It

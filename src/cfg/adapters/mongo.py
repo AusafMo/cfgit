@@ -517,6 +517,28 @@ class MongoAdapter:
                 violations.append(f"{name}:{row['_id']} ({row['n']} live records)")
         return violations
 
+    def write_concern_warning(self) -> str | None:
+        """A warning when writes are acknowledged by the primary alone (w:0/1): a failover can
+        then roll back a write cfgit already reported as committed. The connection string wins;
+        otherwise the cluster default (which MongoDB reports even when implicit). None when it
+        is majority or cannot be read."""
+        w = self.runtime_client.write_concern.document.get("w")
+        source = "the connection string"
+        if w is None:
+            try:
+                reply = self.runtime_client.admin.command("getDefaultRWConcern")
+            except Exception:  # noqa: BLE001 - needs a privilege some users lack; stay quiet
+                return None
+            w = (reply.get("defaultWriteConcern") or {}).get("w")
+            source = f"the cluster's {reply.get('defaultWriteConcernSource', 'default')} default"
+        if w in (0, 1):
+            return (
+                f"MongoDB acknowledges writes from the primary alone (w:{w}, from {source}): a failover can "
+                "roll back a write cfgit already reported as committed. Add w=majority to the connection "
+                "string (e.g. ...?replicaSet=rs0&w=majority)."
+            )
+        return None
+
     def check_atomicity_scope(self) -> AtomicityReport:
         runtime_cluster = self._cluster_name(self.runtime_client)
         history_cluster = self._cluster_name(self.history_client)

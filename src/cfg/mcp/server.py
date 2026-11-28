@@ -69,7 +69,7 @@ Workflow:
    "1.50"}, {"$oid": "..."}. cfg_show and cfg_export emit it; a plain ISO string over a stored
    date is refused (type_change_blocked) rather than silently changing the type.
 5. Preview before writing: dry_run=true on cfg_commit / cfg_set / cfg_import / cfg_promote /
-   cfg_rm / cfg_restore / cfg_adopt writes nothing and shows the delta plus the records and
+   cfg_rm / cfg_restore / cfg_adopt / cfg_pr_merge / cfg_branch_delete writes nothing and shows the delta plus the records and
    code (file:line) that reference the record. cfg_impact(record, doc_json=<proposed doc>)
    gives the full impact report (risk, references, optional LLM narration) before a write;
    without doc_json it compares two stored refs (by default the drift, =HEAD to =live).
@@ -265,8 +265,8 @@ def cfg_commit(
 ) -> dict[str, Any]:
     """Replace a record with a full document (drift-guarded, versioned). Read it first with
     cfg_show ref="=live", edit that doc, and pass its oid as expected_live_oid. dry_run=true
-    returns state="would_commit" with the field-level delta, the records and code that
-    reference this record, and writes nothing (main branch only)."""
+    returns state="would_commit" with the field-level delta (on a branch: against the branch's
+    current draft), the records and code that reference this record, and writes nothing."""
     return _call(
         "commit",
         {
@@ -706,6 +706,7 @@ def cfg_branch_create(
 @mcp.tool()
 def cfg_branch_delete(
     name: Annotated[str, Field(description="Name of the branch to delete.")],
+    dry_run: Annotated[bool, Field(description="Show what would be deleted (draft commits, records touched); delete nothing.")] = False,
     config_file: Annotated[
         str | None,
         Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1."),
@@ -723,7 +724,7 @@ def cfg_branch_delete(
     ] = None,
 ) -> dict[str, Any]:
     """Delete a draft branch and its branch commits."""
-    return _call("branch_delete", {"name": name}, config_file=config_file, env=env, author=author)
+    return _call("branch_delete", {"name": name, "dry_run": dry_run}, config_file=config_file, env=env, author=author)
 
 
 @mcp.tool()
@@ -806,6 +807,7 @@ def cfg_pr_close(
 def cfg_pr_merge(
     id: Annotated[str, Field(description="The pull request id to merge.")],
     message: Annotated[str | None, Field(description="Human-readable commit/operation message.")] = None,
+    dry_run: Annotated[bool, Field(description="Run every merge check (stale, drift, validation) and return each record's change against live (state would_merge). Writes nothing.")] = False,
     no_validate: Annotated[bool, Field(description="Skip the collection validator for an emergency write (recorded in history). Off by default.")] = False,
     config_file: Annotated[str | None, Field(description="Omit: the server uses the .cfg.toml it started with. A different path is refused unless the server runs with CFGIT_MCP_ALLOW_CONFIG_OVERRIDE=1.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
@@ -818,7 +820,7 @@ def cfg_pr_merge(
     left unchanged.
     """
     return _call(
-        "pr_merge", {"id": id, "message": message, "no_validate": no_validate},
+        "pr_merge", {"id": id, "message": message, "dry_run": dry_run, "no_validate": no_validate},
         config_file=config_file, env=env, author=author,
     )
 

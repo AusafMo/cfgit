@@ -171,7 +171,8 @@ class Engine:
         self.adapter.put_ref(doc)
         return doc
 
-    def branch_delete(self, name: str) -> dict[str, Any]:
+    def branch_delete(self, name: str, *, dry_run: bool = False) -> dict[str, Any]:
+        """`dry_run`: the same checks, plus what would go (its draft commits); deletes nothing."""
         self._authorize("branch")
         self._ensure_branching()
         name = _clean_branch_name(name)
@@ -184,6 +185,15 @@ class Engine:
         if open_prs:
             ids = ", ".join(str(pr["id"]) for pr in open_prs)
             raise ValueError(f"branch has open PR(s): {ids}")
+        if dry_run:
+            drafts = self._branch_latest_by_record(name)
+            return {
+                "state": "would_delete",
+                "branch": name,
+                "commits": len(self.adapter.list_refs("branch_commit", branch=name)),
+                "records": sorted(f"{r.collection}:{r.record_id}" for r in drafts),
+                "runtime_mutated": False,
+            }
         self.adapter.delete_ref("branch", name)
         return {"state": "deleted", "branch": name, "runtime_mutated": False}
 
@@ -202,7 +212,10 @@ class Engine:
         message: str,
         allow_secret: bool = False,
         allow_type_change: bool = False,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
+        """`dry_run`: run every check and return the change against what the branch holds now
+        (its latest draft of the record, else main's live doc); writes no ref."""
         self._authorize("commit")
         self._ensure_branching()
         branch_ref = self._require_branch(_clean_branch_name(branch))
@@ -212,12 +225,14 @@ class Engine:
             branch_ref,
             ref,
             doc,
-            message=message,
+            message=message or ("(dry-run)" if dry_run else message),
             allow_secret=allow_secret,
             allow_type_change=allow_type_change,
         )
         if plan["state"] != "ready":
             return {key: value for key, value in plan.items() if key != "branch_ref"}
+        if dry_run:
+            return self._branch_commit_preview(branch_ref, ref, plan)
         self.adapter.put_ref(plan["commit"])
         updated_branch = {**branch_ref, "head_commit_id": plan["commit"]["id"], "updated_at": plan["commit"]["created_at"]}
         self.adapter.put_ref(updated_branch)
@@ -231,6 +246,23 @@ class Engine:
             "runtime_mutated": False,
         }
 
+    def _branch_commit_preview(self, branch_ref: dict[str, Any], ref: RecordRef, plan: dict[str, Any]) -> dict[str, Any]:
+        coll = self.config.collection(ref.collection)
+        latest = self._branch_latest_for_record(branch_ref["name"], ref)
+        before = latest["doc"] if latest else self.adapter.get_record(ref.collection, ref.record_id) or {}
+        changes = diff_values(strip_for_hash(before, coll), strip_for_hash(plan["commit"]["doc"], coll))
+        return {
+            "state": "would_commit",
+            "branch": branch_ref["name"],
+            "collection": ref.collection,
+            "record_id": ref.record_id,
+            "against": "branch draft" if latest else "main",
+            "changes": changes,
+            "text": format_diff(changes),
+            "new_oid": plan["commit"]["oid"],
+            "runtime_mutated": False,
+        }
+
     def branch_commit_many(
         self,
         branch: str,
@@ -239,13 +271,14 @@ class Engine:
         message: str,
         allow_secret: bool = False,
         allow_type_change: bool = False,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         self._authorize("commit")
         self._ensure_branching()
         branch_ref = self._require_branch(_clean_branch_name(branch))
         if branch_ref is None:
             raise ValueError("bulk branch commit needs a non-main branch")
-        message = _require_message(message)
+        message = (message or "(dry-run)") if dry_run else _require_message(message)
         if not items:
             raise ValueError("bulk branch commit needs at least one item")
 
@@ -273,6 +306,13 @@ class Engine:
                 plans.append(plan)
         if blocked:
             return {"state": "blocked", "branch": branch_ref["name"], "results": [], "failed": blocked, "runtime_mutated": False}
+        if dry_run:
+            previews = [
+                self._branch_commit_preview(branch_ref, plan["ref"], plan) if plan["state"] == "ready"
+                else _branch_plan_result(plan)
+                for plan in plans
+            ]
+            return {"state": "dry_run", "branch": branch_ref["name"], "results": previews, "runtime_mutated": False}
 
         results = []
         last_commit_id = branch_ref.get("head_commit_id")
@@ -399,10 +439,13 @@ class Engine:
         self.adapter.put_ref(closed)
         return closed
 
-    def pr_merge(self, pr_id: str, *, message: str | None = None) -> dict[str, Any]:
+    def pr_merge(self, pr_id: str, *, message: str | None = None, dry_run: bool = False) -> dict[str, Any]:
+        """`dry_run`: every merge check (stale, drift, validation) and each record's change against
+        live, without writing runtime, history or the PR."""
         self._authorize("merge")
         self._ensure_branching()
-        self._ensure_atomic("merge")
+        if not dry_run:
+            self._ensure_atomic("merge")
         pr = self.pr_show(pr_id)
         if pr["status"] != "open":
             raise ValueError(f"PR is not open: {pr_id}")
@@ -421,6 +464,7 @@ class Engine:
         items: list[ApplyItem] = []
         expected_results: list[dict[str, Any]] = []
         merge_events: list[dict[str, Any]] = []
+        previews: list[dict[str, Any]] = []
         for ref, commit in sorted(latest.items(), key=lambda item: (item[0].collection, item[0].record_id)):
             coll = self.config.collection(ref.collection)
             live = self.adapter.get_record(ref.collection, ref.record_id)
@@ -468,6 +512,12 @@ class Engine:
                 },
             )
             next_seq = int(head.get("seq", 0)) + 1 if head else 1
+            previews.append({
+                "collection": ref.collection,
+                "record_id": ref.record_id,
+                "state": "would_merge",
+                "changes": diff_values(strip_for_hash(live, coll), strip_for_hash(commit["doc"], coll)),
+            })
             merge_events.append(self._change_event(ref, live, commit["doc"], coll, next_seq, entry["oid"]))
             items.append(
                 ApplyItem(
@@ -489,6 +539,8 @@ class Engine:
                 }
             )
 
+        if dry_run:
+            return {"state": "would_merge", "pr": pr_id, "results": previews, "runtime_mutated": False}
         now = self.adapter.now()
         merged_pr = {
             **pr,
