@@ -167,7 +167,7 @@ def cfg_impact(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")],
     a: Annotated[str, Field(description="Left ref (default =HEAD). Refs: =HEAD, =live, @<seq>, or an oid prefix.")] = "=HEAD",
     b: Annotated[str, Field(description="Right ref (default =live). Refs: =HEAD, =live, @<seq>, or an oid prefix.")] = "=live",
-    use_llm: Annotated[bool, Field(description="Add LLM narration of the change (requires the cfgit-impact plugin + provider key).")] = False,
+    use_llm: Annotated[bool, Field(description="Add LLM narration of the change (sends the redacted diff to the configured provider; needs its API key and [connections].share_with_ai).")] = False,
     provider: Annotated[str | None, Field(description="Override the AI provider (claude, openai, gemini); defaults to [connections].ai_provider.")] = None,
     model: Annotated[str | None, Field(description="Override the provider model id.")] = None,
     against: Annotated[list[str] | str | None, Field(description="Scope narration to these related records (collection:id, repeatable or comma-separated) instead of the whole system.")] = None,

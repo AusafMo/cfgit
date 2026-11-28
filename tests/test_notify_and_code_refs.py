@@ -6,7 +6,6 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
-import sys
 import threading
 
 import pytest
@@ -194,10 +193,9 @@ def test_promote_event_carries_the_source_env() -> None:
 
 
 def _plugin():
-    import importlib
+    from cfg.impact import overview
 
-    sys.path.insert(0, str(ROOT / "plugins" / "cfg_impact"))
-    return importlib.import_module("cfg_impact.overview")
+    return overview
 
 
 def test_code_refs_in_impact_and_rm(tmp_path: Path) -> None:

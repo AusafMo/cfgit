@@ -561,7 +561,7 @@ commit.pre_hook = "impact"         # on commit: print the report; WARN only (nev
 - The **graph extraction in §7.2 and the deterministic severity in §7.3C run locally with NO LLM**: only the natural-language *nature* classification (A) and the *why* narration (B/C) call a model. So even with the LLM fully disabled, `cfg impact` still reports blast radius, downstream consumers, cross-config conflicts, and orphan references (structural facts): you lose only the prose, not the consequence detection. **[V3.1-6] Severity (§7.3C) is keyed SOLELY off the LOCAL structural detection** (e.g. a `phase_contract` edge-field diff with ≥1 declared consumer ⇒ `breaking`); the LLM's nature label (A) is descriptive prose and is NEVER an input to severity: so severity is deterministic and reproducible even if the model is off or its prose varies. The LLM is the explainer, not the detector.
 
 ### 7.6 Implementation
-- Shipped as a `cfgit-impact` plugin; **core has zero LLM dependency** (§1 boundary holds). The plugin provides the model client + the edge-extractors; the manifest (`[impact]`) wires field→edge semantics per project.
+- Shipped as the `cfgit-impact` plugin through 0.5.x; since 0.6 it is part of cfgit as `cfg.impact`. **cfgit still has zero LLM dependency** (§1 boundary holds): providers are called over the Python standard library, no SDK or HTTP client is a dependency, and provider code is imported only when narration is requested. The manifest (`[impact]`) wires field→edge semantics per project.
 - Provider-agnostic (Claude/OpenAI/local); default Claude. No model SDK in core.
 
 ---

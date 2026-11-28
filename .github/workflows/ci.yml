@@ -23,7 +23,6 @@ jobs:
         run: |
           python -m pip install -U pip
           python -m pip install -e '.[mongo,postgres,mcp,dev]'
-          python -m pip install -e plugins/cfg_impact
       - name: Run tests
         run: python -m pytest -q
 

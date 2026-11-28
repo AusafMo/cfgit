@@ -8,7 +8,6 @@ cfgit is an Apache-2.0 open-source project. Contributions are welcome.
 python -m venv .venv
 . .venv/bin/activate
 pip install -e '.[mongo,postgres,mcp,dev]'
-pip install -e plugins/cfg_impact
 ```
 
 ## Checks
@@ -24,9 +23,10 @@ git diff --check
 ## Design constraints
 
 - `src/cfg/core` must not import database drivers.
-- `src/cfg/core` must not import LLM providers or SDKs.
+- `src/cfg` must not import LLM SDKs or HTTP client libraries; provider calls use the stdlib.
 - Storage-specific code belongs in `src/cfg/adapters`.
-- LLM impact narration belongs in `plugins/cfg_impact`.
+- Impact analysis and LLM narration live in `src/cfg/impact`; provider code loads only for `--llm`.
+`plugins/cfg_impact` is a deprecation shim that re-exports it; don't add code there.
 - The runtime datastore remains the source of truth for live reads.
 - cfgit history is append-only except for explicitly designed maintenance tools.
 

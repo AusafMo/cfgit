@@ -7,7 +7,7 @@ See docs/SPEC.md for the specification. Architecture (SPEC §1):
     cfg.approval  — ApprovalProvider implementations (out-of-band human approval).
     cfg.cli       — porcelain + plumbing interfaces.
     cfg.mcp       — agent surface (uniform result envelope).
-The optional LLM impact layer lives OUT of this package, in plugins/cfg_impact.
+    cfg.impact    — system impact + opt-in LLM narration (stdlib HTTP; no SDKs).
 """
 
 __version__ = "0.0.0"
