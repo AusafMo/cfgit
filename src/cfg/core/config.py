@@ -26,6 +26,9 @@ class CollectionConfig:
     ignore_patterns: tuple[str, ...] = ()
     ignore_paths: tuple[str, ...] = ()
     secret_fields: tuple[str, ...] = ()
+    # write-time validator: a JSON Schema file (relative to the config file) or "module:function"
+    validate_schema: str | None = None
+    validate_python: str | None = None
 
 
 @dataclass(frozen=True)
@@ -197,7 +200,16 @@ def _load_collection(data: dict[str, Any]) -> CollectionConfig:
         ignore_patterns=tuple(str(x) for x in ignore_patterns),
         ignore_paths=tuple(str(x) for x in data.get("ignore_paths", ())),
         secret_fields=tuple(str(x) for x in secret_fields),
+        **_load_validate(data.get("validate"), str(data["name"])),
     )
+
+
+def _load_validate(raw: Any, name: str) -> dict[str, str | None]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - {"schema", "python"} or len(raw) != 1:
+        raise ValueError(f"collection {name}: validate must be {{ schema = \"file.json\" }} or {{ python = \"module:function\" }}")
+    return {"validate_schema": raw.get("schema"), "validate_python": raw.get("python")}
 
 
 def _load_branches(data: dict[str, Any]) -> BranchesConfig:

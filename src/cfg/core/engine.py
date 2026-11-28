@@ -19,6 +19,7 @@ from cfg.core.config import CollectionConfig, ProjectConfig
 from cfg.core.diff import diff_values, format_diff
 from cfg.core.hashing import hash_doc, stored_doc, strip_for_hash
 from cfg.core.identity import Identity, self_asserted_identity
+from cfg.core.validation import ValidationFailed, Validator, load_validator
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,9 @@ class Engine:
         env_cfg = config.envs[env]
         self.identity = identity or self_asserted_identity(author or "", cfg=env_cfg.identity)
         self.author = self.identity.author
+        # emergency override for collection validators (`--no-validate`); audited in history
+        self.skip_validation = False
+        self._validators: dict[str, Validator | None] = {}
 
     def init(self) -> dict[str, Any]:
         self._authorize("init")
@@ -437,6 +441,9 @@ class Engine:
                     "head_oid": expected_head,
                     "runtime_mutated": False,
                 }
+            validation_meta = self._validation_meta(
+                ref, _with_live_secrets(commit["doc"], live, coll), coll, message=message or pr["message"]
+            )
             entry = self._entry(
                 ref,
                 commit["doc"],
@@ -449,6 +456,7 @@ class Engine:
                     "source_branch": pr["head_branch"],
                     "source_branch_commit_id": commit["id"],
                     "source_branch_oid": commit["oid"],
+                    **validation_meta,
                 },
             )
             next_seq = int(head.get("seq", 0)) + 1 if head else 1
@@ -640,12 +648,17 @@ class Engine:
         invariant_violations = self.adapter.check_runtime_invariant(ref.collection if ref else None)
         live_by_ref, _ = self._batch_live_and_heads(refs)
         scanned = 0
+        invalid: list[dict[str, Any]] = []
         for item in refs:
             live = live_by_ref.get((item.collection, item.record_id))
             if live is None:
                 continue
             scanned += 1
             coll = self.config.collection(item.collection)
+            validator = self.validator(coll)
+            problems = validator(live) if validator else []
+            if problems:
+                invalid.append({"collection": item.collection, "record_id": item.record_id, "problems": problems})
             scan = stored_doc(live, coll)  # same view the secret scan + storage use
             for match in _secret_matches(scan, self.config.secrets.block_fields, self.config.secrets.block_values):
                 # normalize list indices so foo[0].bar and foo[3].bar group together
@@ -686,10 +699,11 @@ class Engine:
             if sf:
                 entry["secret_fields"] = [p for p in sf
                                           if not any(p != q and p.startswith(q + ".") for q in sf)]
-        ok = not secrets and not large and not invariant_violations
+        ok = not secrets and not large and not invariant_violations and not invalid
         return {
             "ok": ok,
             "scanned": scanned,
+            "validation_failures": sorted(invalid, key=lambda r: (r["collection"], r["record_id"])),
             "secret_blocks": secrets,
             "large_fields": large,
             "key_issues": invariant_violations,
@@ -763,6 +777,7 @@ class Engine:
             return {"state": "noop", "oid": new_oid, "seq": head.get("seq")}
         meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
         meta.update(self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message))
+        meta.update(self._validation_meta(ref, doc, coll, message=message))
         entry = self._entry(ref, doc, coll, message=message, op="commit", parent_oid=expected_head, meta=meta)
         result = self.adapter.apply(
             collection=ref.collection,
@@ -806,10 +821,12 @@ class Engine:
         # secret policy must fire in preview too, so it is not a surprise at commit time
         self._secret_meta(doc, coll, allow_secret=allow_secret, message="(dry-run)")
         type_meta = self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message="(dry-run)")
+        validation_meta = self._validation_meta(ref, doc, coll, message="(dry-run)")
         changes = diff_values(strip_for_hash(live, coll), strip_for_hash(doc, coll))
         return {
             "state": "would_commit",
             "type_changes": type_meta.get("type_changes", []),
+            "validation_problems": validation_meta.get("validation_problems", []),
             "changes": changes,
             "text": format_diff(changes),
             "new_oid": new_oid,
@@ -979,6 +996,7 @@ class Engine:
             return {"ref": ref, "state": "noop", "oid": new_oid, "seq": head.get("seq")}
         meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
         meta.update(self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message))
+        meta.update(self._validation_meta(ref, doc, coll, message=message))
         if bulk_index is not None and bulk_count is not None:
             meta = {**meta, "bulk_commit": {"index": bulk_index, "count": bulk_count}}
         entry = self._entry(ref, doc, coll, message=message, op="commit", parent_oid=expected_head, meta=meta)
@@ -1039,6 +1057,7 @@ class Engine:
             "runtime_mutated": False,
             **self._secret_meta(doc, coll, allow_secret=allow_secret, message=message),
             **self._type_change_meta(live, doc, coll, allow_type_change=allow_type_change, message=message),
+            **self._validation_meta(ref, doc, coll, message=message),
         }
         if bulk_index is not None and bulk_count is not None:
             meta["bulk_commit"] = {"index": bulk_index, "count": bulk_count}
@@ -1097,6 +1116,7 @@ class Engine:
             )
         expected_head = head.get("oid") if head else None
         meta = self._secret_meta(doc, coll, allow_secret=allow_secret, message=message)
+        meta.update(self._validation_meta(ref, doc, coll, message=message))
         entry = self._entry(ref, doc, coll, message=message, op="add", parent_oid=expected_head, meta=meta)
         if dry_run:
             return {"state": "would_add", "oid": entry["oid"], "doc": entry["doc"], "parent_oid": expected_head}
@@ -1263,6 +1283,7 @@ class Engine:
         if live is not None and head and expected_live != expected_head:
             return {"state": "changed_outside_cfgit", "live_oid": expected_live, "head_oid": expected_head}
         doc = target["doc"]
+        validation_meta = self._validation_meta(ref, _with_live_secrets(doc, live, coll), coll, message=message)
         entry = self._entry(
             ref,
             doc,
@@ -1270,7 +1291,7 @@ class Engine:
             message=message,
             op="restore",
             parent_oid=expected_head,
-            meta={"restored_from": restored_from},
+            meta={"restored_from": restored_from, **validation_meta},
         )
         result = self.adapter.apply(
             collection=ref.collection,
@@ -1340,6 +1361,19 @@ class Engine:
                         "state": "unchanged",
                         "seq": head.get("seq") if head else None,
                         "oid": expected_head,
+                    }
+                )
+                continue
+            try:
+                self._validation_meta(ref, _with_live_secrets(target["doc"], live, coll), coll, message=message)
+            except ValidationFailed as exc:
+                blocked.append(
+                    {
+                        "collection": ref.collection,
+                        "record_id": ref.record_id,
+                        "state": "validation_failed",
+                        "problems": exc.problems,
+                        "seq": target.get("seq"),
                     }
                 )
                 continue
@@ -1662,10 +1696,59 @@ class Engine:
             "type_changes": losses,
         }
 
+    def validator(self, coll: CollectionConfig) -> Validator | None:
+        if coll.name not in self._validators:
+            self._validators[coll.name] = load_validator(coll, self.config.path.parent)
+        return self._validators[coll.name]
+
+    def _validation_meta(
+        self,
+        ref: RecordRef,
+        doc: dict[str, Any],
+        coll: CollectionConfig,
+        *,
+        message: str,
+    ) -> dict[str, Any]:
+        validator = self.validator(coll)
+        if validator is None:
+            return {}
+        problems = validator(doc)
+        if not problems:
+            return {}
+        if not self.skip_validation:
+            raise ValidationFailed(f"{ref.collection}:{ref.record_id}", problems)
+        return {
+            "validation_skipped": True,
+            "validation_skipped_by": self.author,
+            "validation_skipped_reason": _require_message(message),
+            "validation_problems": problems,
+        }
+
     def _history_meta(self, meta: dict[str, Any] | None = None) -> dict[str, Any]:
         out = {"identity": self.identity.history_meta()}
         out.update(meta or {})
         return out
+
+
+def _with_live_secrets(doc: dict[str, Any], live: dict[str, Any] | None, coll: CollectionConfig) -> dict[str, Any]:
+    """The doc as the adapter will write it: history docs have `secret_fields` stripped, and
+    the adapter carries the live values over, so validate with those values back in."""
+    if not live or not coll.secret_fields:
+        return doc
+    out = deepcopy(doc)
+    for path in coll.secret_fields:
+        parts = path.split(".")
+        src: Any = live
+        for part in parts:
+            src = src.get(part) if isinstance(src, dict) else None
+        if src is None:
+            continue
+        dst: Any = out
+        for part in parts[:-1]:
+            dst = dst.setdefault(part, {}) if isinstance(dst, dict) else None
+        if isinstance(dst, dict) and parts[-1] not in dst:
+            dst[parts[-1]] = deepcopy(src)
+    return out
 
 
 def _require_message(message: str) -> str:
