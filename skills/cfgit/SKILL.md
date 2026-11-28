@@ -130,7 +130,7 @@ If the cfgit MCP server is available, prefer its tools over shelling out:
 - `cfg_pr_close`
 - `cfg_pr_merge`
 - `cfg_recent_history`
-- `cfg_log`
+- `cfg_log` (entries include `changes`, the fields that changed; pass `since` to bound it)
 - `cfg_show`
 - `cfg_adopt`
 - `cfg_restore`

@@ -315,14 +315,16 @@ def cfg_set(
 def cfg_log(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")],
     limit: Annotated[int, Field(description="Max number of history entries to return.")] = 20,
+    since: Annotated[str | None, Field(description="Only entries recorded at/after this ISO date/time, or a relative 7d / 12h.")] = None,
     config_file: Annotated[str | None, Field(description="Path to .cfg.toml. Omit to auto-discover by walking up from the cwd.")] = None,
     env: Annotated[str, Field(description="Environment name from .cfg.toml (e.g. dev, prod). Selects the target database.")] = "dev",
     author: Annotated[str | None, Field(description="Author attribution hint. Ignored/rejected in authenticated/enforced identity modes where a verified identity is required.")] = None,
 ) -> dict[str, Any]:
-    """List the commit history of a record, newest first."""
+    """List the commit history of a record, newest first. Each entry has seq, oid, op, author,
+    recorded_at, message, tags and `changes` (field-level diff vs the previous version)."""
     return _call(
         "log",
-        {"record": record, "limit": limit},
+        {"record": record, "limit": limit, "since": since},
         config_file=config_file,
         env=env,
         author=author,

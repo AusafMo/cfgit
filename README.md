@@ -412,7 +412,7 @@ cfg pr list
 cfg pr show <id>
 cfg pr close <id>
 cfg pr merge <id>
-cfg log <record>
+cfg log <record> [-n N] [--since 30d]
 cfg show <record> <ref>
 cfg adopt <record> -m "message"
 cfg adopt --all -m "message"

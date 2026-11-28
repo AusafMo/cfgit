@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, is_dataclass
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 import json
 from pathlib import Path
 from typing import Any
@@ -486,8 +486,24 @@ def bulk_commit_preview(
     }
 
 
-def log(engine: Engine, record: str, *, limit: int | None = 20) -> tuple[list[dict[str, Any]], int]:
-    return engine.log(parse_record(record), limit=limit), EXIT_OK
+def log(
+    engine: Engine, record: str, *, limit: int | None = 20, since: str | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    since_dt = _parse_since(since) if since else None
+    return engine.log(parse_record(record), limit=limit, since=since_dt), EXIT_OK
+
+
+def _parse_since(raw: str) -> datetime:
+    """`--since` takes an ISO date/datetime (start of day for a bare date) or a relative
+    `<n>d` / `<n>h`."""
+    value = raw.strip()
+    if value[:-1].isdigit() and value[-1:] in {"d", "h"}:
+        amount = int(value[:-1])
+        return datetime.now(timezone.utc) - (timedelta(days=amount) if value.endswith("d") else timedelta(hours=amount))
+    if len(value) == 10:
+        return datetime.combine(datetime.fromisoformat(value).date(), time.min, tzinfo=timezone.utc)
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def recent_history(engine: Engine, *, limit: int | None = 50) -> tuple[list[dict[str, Any]], int]:
@@ -788,7 +804,12 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             force=bool(payload.get("force")),
         )
     if name == "log":
-        return log(engine, _required(payload, "record"), limit=int(payload.get("limit") or 20))
+        return log(
+            engine,
+            _required(payload, "record"),
+            limit=int(payload.get("limit") or 20),
+            since=_blank_to_none(payload.get("since")),
+        )
     if name == "recent_history":
         return recent_history(engine, limit=int(payload.get("limit") or 50))
     if name == "show":
