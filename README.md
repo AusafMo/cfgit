@@ -15,7 +15,7 @@ change it makes, and refuses to overwrite a change it did not record.
 </p>
 
 <p align="center">
-  <img src="docs/assets/cfgit-drift.gif" alt="Someone edits a record straight in Mongo; cfg status flags the drift, cfg set refuses to overwrite it and explains the fix, then adopt and the edit go through and status is clean" width="100%" />
+  <img src="docs/assets/cfgit-drift.gif" alt="Someone edits a record straight in Mongo; cfg status flags the drift, cfg set refuses to overwrite it and explains the fix, then adopt and the edit go through and status is clean" width="75%" />
 </p>
 
 ## What you get
@@ -60,40 +60,49 @@ db = "my-dev-db"
 ```
 
 ```bash
-cfg init && cfg doctor                          # set up history; check for secrets and big fields
-cfg import --all -m "initial import"            # start tracking
-cfg status                                      # drift?
+cfg init && cfg doctor                  # history store; secret / size check
+cfg import --all -m "initial import"    # start tracking
+cfg status                              # anything changed outside cfgit?
 cfg set agent_configs:planner model=fast --dry-run
 cfg set agent_configs:planner model=fast -m "faster planner"
 cfg log agent_configs:planner
 cfg restore agent_configs:planner @1 -m "roll back"
-cfg ui                                          # local web UI
+cfg ui                                  # local web UI
 ```
 
 ## Use it from an agent
 
-```bash
-# Claude Code: MCP server + the cfgit skill
-/plugin install cfgit --marketplace AusafMo/cfgit
+<p align="center">
+  <a href="https://ausafmo.com/cfgit.html#install-claude-code"><img alt="Add to Claude Code" src="https://img.shields.io/badge/Claude_Code-Add_plugin-EC5B2C?style=for-the-badge&labelColor=2B2420&logo=claude&logoColor=white" height="32"></a>&nbsp;&nbsp;
+  <a href="https://ausafmo.com/cfgit.html#install-codex"><img alt="Add to Codex" src="https://img.shields.io/badge/Codex-Add_plugin-EC5B2C?style=for-the-badge&labelColor=2B2420" height="32"></a>
+  <br>
+  <a href="https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3AsbW9uZ28scG9zdGdyZXNdIiwiY2ZnLW1jcCJdfQ%3D%3D"><img alt="Add to Cursor" src="https://img.shields.io/badge/Cursor-Add_MCP-EC5B2C?style=for-the-badge&labelColor=2B2420&logo=cursor&logoColor=white" height="32"></a>&nbsp;&nbsp;
+  <a href="https://github.com/AusafMo/cfgit/releases/latest/download/cfgit.mcpb"><img alt="Install in Claude Desktop" src="https://img.shields.io/badge/Claude_Desktop-Install-EC5B2C?style=for-the-badge&labelColor=2B2420&logo=claude&logoColor=white" height="32"></a>
+</p>
 
-# Codex: MCP server + the cfgit skill, as a plugin
+Or from a terminal (each installs the MCP server and the cfgit skill):
+
+```bash
+# Claude Code
+claude plugin install cfgit --marketplace AusafMo/cfgit
+
+# Codex
 codex plugin marketplace add AusafMo/cfgit
 codex plugin add cfgit@cfgit
 ```
 
-[![Add to Claude Code](https://img.shields.io/badge/Claude_Code-Add_plugin-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://ausafmo.com/cfgit.html#install-claude-code)
-[![Add to Codex](https://img.shields.io/badge/Codex-Add_plugin-111111?style=for-the-badge)](https://ausafmo.com/cfgit.html#install-codex)
-[![Install in Claude Desktop](https://img.shields.io/badge/Claude_Desktop-Install_extension-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://github.com/AusafMo/cfgit/releases/latest/download/cfgit.mcpb)
-[![Add cfgit MCP server to Cursor](https://cursor.com/deeplink/mcp-install-dark.png)](https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3AsbW9uZ28scG9zdGdyZXNdIiwiY2ZnLW1jcCJdfQ%3D%3D)
+- **Claude Desktop:** the button downloads `cfgit.mcpb`. Open it and pick your `.cfg.toml`.
+- **Any other MCP client:** run `uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp` over stdio with
+  `CFG_CONFIG` set to your `.cfg.toml`.
+- **ChatGPT and claude.ai on the web** only connect to remote MCP servers; cfgit runs locally beside
+  your database, so they can't use it.
 
-All of these, with copy buttons: [install page](https://ausafmo.com/cfgit.html#install). Any other MCP client: `uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp` over stdio, with `CFG_CONFIG` set to
-your `.cfg.toml`. The Claude Desktop button downloads `cfgit.mcpb`; open it and pick your
-`.cfg.toml`. ChatGPT and claude.ai on the web only connect to remote MCP servers, and cfgit runs
-locally beside your database. Details in [docs/AGENTS.md](docs/AGENTS.md).
+All the options, with copy buttons, are on the [install page](https://ausafmo.com/cfgit.html#install).
+What agents should know: [docs/AGENTS.md](docs/AGENTS.md).
 
 ## Documentation
 
-| | |
+| Doc | What's inside |
 |---|---|
 | [Guide](docs/GUIDE.md) | Why cfgit, setup, everyday flows, UI, agents, impact, safety model |
 | [Usage](docs/USAGE.md) | Every command with examples |
