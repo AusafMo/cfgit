@@ -72,24 +72,32 @@ cfg ui                                          # local web UI
 
 ## Use it from an agent
 
-```bash
-# Claude Code: MCP server + the cfgit skill
-/plugin install cfgit --marketplace AusafMo/cfgit
+<p align="center">
+  <a href="https://ausafmo.com/cfgit.html#install-claude-code"><img alt="Add to Claude Code" src="https://img.shields.io/badge/Claude_Code-Add_plugin-D97757?style=for-the-badge&logo=claude&logoColor=white"></a>&nbsp;
+  <a href="https://ausafmo.com/cfgit.html#install-codex"><img alt="Add to Codex" src="https://img.shields.io/badge/Codex-Add_plugin-111111?style=for-the-badge"></a>&nbsp;
+  <a href="https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3AsbW9uZ28scG9zdGdyZXNdIiwiY2ZnLW1jcCJdfQ%3D%3D"><img alt="Add to Cursor" src="https://img.shields.io/badge/Cursor-Add_MCP_server-111111?style=for-the-badge&logo=cursor&logoColor=white"></a>&nbsp;
+  <a href="https://github.com/AusafMo/cfgit/releases/latest/download/cfgit.mcpb"><img alt="Install in Claude Desktop" src="https://img.shields.io/badge/Claude_Desktop-Install_extension-D97757?style=for-the-badge&logo=claude&logoColor=white"></a>
+</p>
 
-# Codex: MCP server + the cfgit skill, as a plugin
+Or from a terminal (each installs the MCP server and the cfgit skill):
+
+```bash
+# Claude Code
+claude plugin install cfgit --marketplace AusafMo/cfgit
+
+# Codex
 codex plugin marketplace add AusafMo/cfgit
 codex plugin add cfgit@cfgit
 ```
 
-[![Add to Claude Code](https://img.shields.io/badge/Claude_Code-Add_plugin-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://ausafmo.com/cfgit.html#install-claude-code)
-[![Add to Codex](https://img.shields.io/badge/Codex-Add_plugin-111111?style=for-the-badge)](https://ausafmo.com/cfgit.html#install-codex)
-[![Install in Claude Desktop](https://img.shields.io/badge/Claude_Desktop-Install_extension-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://github.com/AusafMo/cfgit/releases/latest/download/cfgit.mcpb)
-[![Add cfgit MCP server to Cursor](https://cursor.com/deeplink/mcp-install-dark.png)](https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3AsbW9uZ28scG9zdGdyZXNdIiwiY2ZnLW1jcCJdfQ%3D%3D)
+- **Claude Desktop:** the button downloads `cfgit.mcpb`. Open it and pick your `.cfg.toml`.
+- **Any other MCP client:** run `uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp` over stdio with
+  `CFG_CONFIG` set to your `.cfg.toml`.
+- **ChatGPT and claude.ai on the web** only connect to remote MCP servers; cfgit runs locally beside
+  your database, so they can't use it.
 
-All of these, with copy buttons: [install page](https://ausafmo.com/cfgit.html#install). Any other MCP client: `uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp` over stdio, with `CFG_CONFIG` set to
-your `.cfg.toml`. The Claude Desktop button downloads `cfgit.mcpb`; open it and pick your
-`.cfg.toml`. ChatGPT and claude.ai on the web only connect to remote MCP servers, and cfgit runs
-locally beside your database. Details in [docs/AGENTS.md](docs/AGENTS.md).
+All the options, with copy buttons, are on the [install page](https://ausafmo.com/cfgit.html#install).
+What agents should know: [docs/AGENTS.md](docs/AGENTS.md).
 
 ## Documentation
 
