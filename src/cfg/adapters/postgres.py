@@ -8,7 +8,7 @@ the full versioned record.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
 import threading
 from typing import Any
@@ -19,6 +19,7 @@ from cfg.adapters.base import (
     ApplyItem,
     ApplyResult,
     AtomicityReport,
+    CommitOutcomeUnknown,
     HistoryEnvMismatch,
     NoSuchConfig,
     ReconcileReport,
@@ -59,6 +60,20 @@ def _conn_for(uri: str) -> "psycopg.Connection":
     return conn
 
 
+def _evict_conn(uri: str) -> None:
+    cache = getattr(_CONN_CACHE, "by_uri", None) or {}
+    conn = cache.pop(uri, None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001 - it is already broken
+            pass
+
+
+def _outcome_record(result: ApplyResult) -> dict:
+    return {"collection": result.collection, "record_id": result.record_id, "seq": result.seq, "oid": result.oid}
+
+
 class PostgresAdapter:
     def __init__(self, *, project: ProjectConfig, env_name: str):
         env = project.envs[env_name]
@@ -66,6 +81,7 @@ class PostgresAdapter:
             raise ValueError(f"missing Postgres URI for env {env_name}")
         self.project = project
         self.env_name = env_name
+        self.uri = env.uri
         self.conn = _conn_for(env.uri)
         self.history_table_name = project.history.history_collection
         self.heads_table_name = project.history.heads_collection
@@ -387,11 +403,55 @@ class PostgresAdapter:
         raise RuntimeError("unreachable")
 
     def _apply_many_once(self, *, items: list[ApplyItem], put_refs: list[dict]) -> list[ApplyResult]:
-        with self.conn.transaction():
-            results = [self._apply_item(item) for item in items]
-            for doc in put_refs:
-                self._put_ref_doc(doc)
+        statements_done = False
+        try:
+            with self.conn.transaction():
+                results = [self._apply_item(item) for item in items]
+                for doc in put_refs:
+                    self._put_ref_doc(doc)
+                statements_done = True
+        except psycopg.OperationalError as exc:
+            if not statements_done:
+                raise
+            # every statement ran and only COMMIT failed (the connection died): the write may
+            # or may not have landed, so read our own history rows back before reporting
+            self._resolve_lost_commit(items, results, exc)
         return results
+
+    def _resolve_lost_commit(self, items: list[ApplyItem], results: list[ApplyResult], lost: Exception) -> None:
+        _evict_conn(self.uri)
+        try:
+            self.conn = _conn_for(self.uri)
+            landed = [self._history_row_exists(item, result) for item, result in zip(items, results)]
+        except psycopg.Error as exc:
+            raise CommitOutcomeUnknown(
+                f"the database did not confirm the commit and cfgit could not check ({exc})",
+                records=[_outcome_record(r) for r in results],
+            ) from lost
+        if all(landed):
+            return  # it committed; the acknowledgement was lost on the way back
+        if not any(landed):
+            raise lost  # nothing landed, so retrying is safe
+        raise CommitOutcomeUnknown(
+            "the database reported part of an atomic commit; check every record before retrying",
+            records=[_outcome_record(r) for r in results],
+        )
+
+    def _history_row_exists(self, item: ApplyItem, result: ApplyResult) -> bool:
+        recorded_at = item.entry["recorded_at"]
+        floor = recorded_at.replace(microsecond=(recorded_at.microsecond // 1000) * 1000)
+        with self.conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT 1 FROM {self.history_table}
+                WHERE env = %s AND collection_name = %s AND record_id = %s AND seq = %s AND oid = %s
+                  AND author = %s AND recorded_at >= %s AND recorded_at < %s
+                LIMIT 1
+                """,
+                [self.env_name, result.collection, result.record_id, result.seq, result.oid,
+                 item.entry.get("author"), floor, floor + timedelta(milliseconds=1)],
+            )
+            return cur.fetchone() is not None
 
     def _apply_once(
         self,
@@ -405,19 +465,17 @@ class PostgresAdapter:
         make_head: bool,
         seed_missing: bool,
     ) -> ApplyResult:
-        with self.conn.transaction():
-            result = self._apply_item(
-                ApplyItem(
-                    collection=collection,
-                    record_id=record_id,
-                    new_doc=new_doc,
-                    entry=entry,
-                    expected_head_oid=expected_head_oid,
-                    expected_live_oid=expected_live_oid,
-                    make_head=make_head,
-                    seed_missing=seed_missing,
-                )
-            )
+        item = ApplyItem(
+            collection=collection,
+            record_id=record_id,
+            new_doc=new_doc,
+            entry=entry,
+            expected_head_oid=expected_head_oid,
+            expected_live_oid=expected_live_oid,
+            make_head=make_head,
+            seed_missing=seed_missing,
+        )
+        result = self._apply_many_once(items=[item], put_refs=[])[0]
         return result
 
     def _apply_item(self, item: ApplyItem) -> ApplyResult:
@@ -527,6 +585,8 @@ class PostgresAdapter:
                 """,
                 [tag, tag, self.env_name, collection, record_id, seq],
             )
+            if cur.rowcount == 0:
+                raise NoSuchConfig(f"{collection}:{record_id}@{seq}")
 
     def remove_tag(self, *, collection: str, record_id: str, seq: int, tag: str) -> None:
         with self.conn.cursor() as cur:
