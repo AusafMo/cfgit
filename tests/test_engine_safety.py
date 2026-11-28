@@ -714,6 +714,7 @@ class FakeAdapter:
         expected_live_oid: str | None = None,
         make_head: bool = True,
         seed_missing: bool = False,
+        delete_live: bool = False,
     ) -> ApplyResult:
         if not self.atomic:
             raise AtomicityUnavailable("fake adapter is not atomic")
@@ -734,7 +735,10 @@ class FakeAdapter:
         if head:
             head["valid_to"] = stored["valid_from"]
         self.history.append(stored)
-        if new_doc is not None:
+        if delete_live:
+            if self.records.pop(key, None) is None:
+                raise NoSuchConfig(f"{collection}:{record_id}")
+        elif new_doc is not None:
             if seed_missing:
                 self.records[key] = deepcopy(new_doc)
             elif key not in self.records:
@@ -761,6 +765,7 @@ class FakeAdapter:
                     expected_live_oid=item.expected_live_oid,
                     make_head=item.make_head,
                     seed_missing=item.seed_missing,
+                    delete_live=item.delete_live,
                 )
                 for item in items
             ]
