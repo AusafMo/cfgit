@@ -519,9 +519,10 @@ The MCP server exposes the same operations with a uniform envelope:
 ```
 
 `state` echoes the outcome's terminal state (for example `changed_outside_cfgit`), and `next`
-carries a self-teaching remedy — `{why, remedy, commands, docs}` — when the outcome needs one
-(a refusal, drift, a blocked batch, an identity/permission failure). Agents should branch on
-`state` and follow `next.commands`; both are `null` on a clean success.
+carries a self-teaching remedy (`{why, remedy, commands, actions, docs}`) when the outcome needs
+one (a refusal, drift, a blocked batch, an identity/permission failure). Agents should branch on
+`state` and use `next.actions` (ready tool calls); an action marked `writes: true` needs a dry
+run and the user's go first. Both are `null` on a clean success. See [AGENTS.md](AGENTS.md).
 
 Tools include:
 
