@@ -97,8 +97,8 @@ tokens through MCP unless that client/session is trusted for secrets.
 Install the MCP extra, or run it with `uvx` without installing:
 
 ```bash
-pip install 'cfgit[mcp]'          # then the server command is: cfg-mcp
-uvx --from 'cfgit[mcp]' cfg-mcp   # no install
+pip install 'cfgit[mcp,mongo,postgres]'          # then the server command is: cfg-mcp
+uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp   # no install
 ```
 
 The server finds `.cfg.toml` from `CFG_CONFIG`, else by walking up from its working
@@ -108,15 +108,15 @@ absolute path. Client setup:
 - **Claude Code (plugin, includes the skill):**
   `/plugin marketplace add AusafMo/cfgit`, then `/plugin install cfgit@cfgit`.
 - **Claude Code (server only):**
-  `claude mcp add --transport stdio --env CFG_CONFIG=/abs/path/.cfg.toml cfgit -- uvx --from 'cfgit[mcp]' cfg-mcp`
+  `claude mcp add --transport stdio --env CFG_CONFIG=/abs/path/.cfg.toml cfgit -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp`
   (add `--scope project` to share it through `.mcp.json`).
-- **Codex CLI:** `codex mcp add cfgit --env CFG_CONFIG=/abs/path/.cfg.toml -- uvx --from 'cfgit[mcp]' cfg-mcp`,
+- **Codex CLI:** `codex mcp add cfgit --env CFG_CONFIG=/abs/path/.cfg.toml -- uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp`,
   or in `~/.codex/config.toml`:
 
   ```toml
   [mcp_servers.cfgit]
   command = "uvx"
-  args = ["--from", "cfgit[mcp]", "cfg-mcp"]
+  args = ["--from", "cfgit[mcp,mongo,postgres]", "cfg-mcp"]
   env = { CFG_CONFIG = "/abs/path/.cfg.toml" }
   ```
 
@@ -125,8 +125,8 @@ absolute path. Client setup:
   [latest release](https://github.com/AusafMo/cfgit/releases/latest) and open it (or Settings →
   Extensions → Install Extension). It asks for your `.cfg.toml`; the app runs the server with `uv`.
 - **VS Code / others:** any stdio MCP config with
-  `{"command": "uvx", "args": ["--from", "cfgit[mcp]", "cfg-mcp"], "env": {"CFG_CONFIG": "/abs/path/.cfg.toml"}}`
-  (VS Code: `code --add-mcp '{"name":"cfgit","command":"uvx","args":["--from","cfgit[mcp]","cfg-mcp"]}'`).
+  `{"command": "uvx", "args": ["--from", "cfgit[mcp,mongo,postgres]", "cfg-mcp"], "env": {"CFG_CONFIG": "/abs/path/.cfg.toml"}}`
+  (VS Code: `code --add-mcp '{"name":"cfgit","command":"uvx","args":["--from","cfgit[mcp,mongo,postgres]","cfg-mcp"]}'`).
 
 The server is pinned to the `.cfg.toml` it started with: a tool call passing a different
 `config_file` is refused, so one argument can't point it at another database. Set
