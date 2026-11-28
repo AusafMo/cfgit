@@ -1,6 +1,7 @@
 # Usage
 
-This guide covers the day-to-day cfgit workflow.
+This guide covers the day-to-day cfgit workflow. Upgrading from 0.4.x? Read
+[UPGRADING.md](UPGRADING.md) first.
 
 ## Initial setup
 
