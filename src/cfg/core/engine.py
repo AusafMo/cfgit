@@ -591,9 +591,11 @@ class Engine:
         *,
         message: str,
         allow_secret: bool = False,
+        dry_run: bool = False,
     ) -> list[dict[str, Any]]:
         self._authorize("import")
-        self._ensure_atomic("import")
+        if not dry_run:
+            self._ensure_atomic("import")
         refs = [ref] if ref else self._all_refs(include_history=False)
         results: list[dict[str, Any]] = []
         for item in refs:
@@ -607,6 +609,10 @@ class Engine:
             coll = self.config.collection(item.collection)
             meta = self._secret_meta(live, coll, allow_secret=allow_secret, message=message)
             entry = self._entry(item, live, coll, message=message, op="import", parent_oid=None, meta=meta)
+            if dry_run:
+                results.append({"collection": item.collection, "record_id": item.record_id,
+                                "state": "would_import", "oid": entry["oid"]})
+                continue
             result = self.adapter.apply(
                 collection=item.collection,
                 record_id=item.record_id,
@@ -783,6 +789,7 @@ class Engine:
         coll = self.config.collection(ref.collection)
         if decode:
             doc = self.decode_doc(doc)
+        doc = self._with_record_identity(ref, doc, coll)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
@@ -835,6 +842,7 @@ class Engine:
         coll = self.config.collection(ref.collection)
         if decode:
             doc = self.decode_doc(doc)
+        doc = self._with_record_identity(ref, doc, coll)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
@@ -1020,7 +1028,7 @@ class Engine:
         bulk_count: int | None = None,
     ) -> dict[str, Any]:
         coll = self.config.collection(ref.collection)
-        doc = self.decode_doc(doc)
+        doc = self._with_record_identity(ref, self.decode_doc(doc), coll)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             return {"ref": ref, "state": "missing"}
@@ -1066,7 +1074,7 @@ class Engine:
         bulk_count: int | None = None,
     ) -> dict[str, Any]:
         coll = self.config.collection(ref.collection)
-        doc = self.decode_doc(doc)
+        doc = self._with_record_identity(ref, self.decode_doc(doc), coll)
         live = self.adapter.get_record(ref.collection, ref.record_id)
         if live is None:
             return {"branch_ref": branch_ref, "ref": ref, "state": "missing"}
@@ -1231,9 +1239,17 @@ class Engine:
         return {"state": "deleted", "oid": result.oid, "seq": result.seq, "last_oid": expected_live}
 
     def _new_record_doc(self, ref: RecordRef, doc: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
-        """The doc exactly as it will be stored: id field and `live_when` values filled in
-        (the adapter writes them anyway, so hashing them now keeps the new record clean), plus
-        any insert-time fields the adapter needs (e.g. a Mongo `_id` that is not ignored)."""
+        """The doc exactly as it will be stored: id field and `live_when` values filled in,
+        plus any insert-time fields the adapter needs (e.g. a Mongo `_id` that is not ignored)."""
+        out = self._with_record_identity(ref, doc, coll)
+        prepare = getattr(self.adapter, "prepare_insert", None)
+        return prepare(ref.collection, out) if callable(prepare) else out
+
+    def _with_record_identity(self, ref: RecordRef, doc: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
+        """Fill in the id field and `live_when` values. The adapter writes them on every write
+        anyway, so hashing them now keeps the record clean: a doc that left out its id used to
+        be committed without it while live kept it, which read as drift right after the write.
+        A doc that contradicts them is refused."""
         out = dict(doc)
         if out.get(coll.id_field, ref.record_id) != ref.record_id:
             raise ValueError(f"doc {coll.id_field}={out.get(coll.id_field)!r} does not match record id {ref.record_id!r}")
@@ -1242,18 +1258,24 @@ class Engine:
             if key in out and out[key] != value:
                 raise ValueError(f"doc {key}={out[key]!r} would not be live (live_when expects {value!r})")
             out[key] = value
-        prepare = getattr(self.adapter, "prepare_insert", None)
-        return prepare(ref.collection, out) if callable(prepare) else out
+        return out
 
-    def restore(self, ref: RecordRef, target_ref: str, *, message: str, dry_run: bool = False) -> dict[str, Any]:
+    def restore(
+        self, ref: RecordRef, target_ref: str, *, message: str, dry_run: bool = False, discard_drift: bool = False
+    ) -> dict[str, Any]:
+        """`discard_drift`: overwrite a live doc that was changed outside cfgit (otherwise a
+        drifted record refuses). The discarded live doc is kept in the restore entry's
+        `meta.discarded_drift` (secret fields stripped), so the out-of-band change stays on record."""
         self._authorize("restore")
         target = self.resolve_ref(ref, target_ref)
         if dry_run:
-            return self._restore_preview(ref, target, target_ref, message=message)
+            return self._restore_preview(ref, target, target_ref, message=message, discard_drift=discard_drift)
         self._ensure_atomic("restore")
-        return self._restore_one(ref, target, message=message, restored_from=target_ref)
+        return self._restore_one(ref, target, message=message, restored_from=target_ref, discard_drift=discard_drift)
 
-    def _restore_preview(self, ref: RecordRef, target: dict[str, Any], target_ref: str, *, message: str) -> dict[str, Any]:
+    def _restore_preview(
+        self, ref: RecordRef, target: dict[str, Any], target_ref: str, *, message: str, discard_drift: bool = False
+    ) -> dict[str, Any]:
         """Single-record restore preview: the same checks `_restore_one` makes, plus the
         field-level changes live would undergo. Writes nothing."""
         if target.get("op") == "delete":
@@ -1266,7 +1288,8 @@ class Engine:
             head = self.adapter.get_head(ref.collection, ref.record_id)
             if not (head and head.get("op") == "delete"):
                 raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
-        result = self._restore_many([(ref, target)], message=message, dry_run=True, source=target_ref, extra=[])
+        result = self._restore_many([(ref, target)], message=message, dry_run=True, source=target_ref, extra=[],
+                                    discard_drift=discard_drift)
         coll = self.config.collection(ref.collection)
         before = version_content({"doc": live}, coll) if live is not None else {}
         result["changes"] = diff_values(before, version_content(target, coll))
@@ -1350,6 +1373,7 @@ class Engine:
         restored_from: str,
         seed_missing: bool = False,
         events: list[dict[str, Any]] | None = None,
+        discard_drift: bool = False,
     ) -> dict[str, Any]:
         """`events`: collect the change event instead of notifying (a system restore sends one)."""
         if target.get("op") == "delete":
@@ -1366,10 +1390,15 @@ class Engine:
             seed_missing = True  # restoring a version of a record `cfg rm` deleted re-inserts it
         expected_head = head.get("oid") if head else None
         expected_live = hash_doc(live, coll) if live is not None else None
-        if live is not None and head and expected_live != expected_head:
+        drifted = live is not None and head is not None and expected_live != expected_head
+        if drifted and not discard_drift:
             return {"state": "changed_outside_cfgit", "live_oid": expected_live, "head_oid": expected_head}
         doc = target["doc"]
         validation_meta = self._validation_meta(ref, _with_live_secrets(doc, live, coll), coll, message=message)
+        meta: dict[str, Any] = {"restored_from": restored_from, **validation_meta}
+        if drifted:
+            # expected_live stays the drifted hash, so a change landing after this read still refuses
+            meta["discarded_drift"] = {"live_oid": expected_live, "doc": stored_doc(live, coll)}
         entry = self._entry(
             ref,
             doc,
@@ -1377,7 +1406,7 @@ class Engine:
             message=message,
             op="restore",
             parent_oid=expected_head,
-            meta={"restored_from": restored_from, **validation_meta},
+            meta=meta,
         )
         result = self.adapter.apply(
             collection=ref.collection,
@@ -1394,11 +1423,14 @@ class Engine:
             self._notify("restore", message, [event])
         else:
             events.append(event)
-        return {
+        out = {
             "state": "restored_deleted" if seed_missing else "restored",
             "oid": result.oid,
             "seq": result.seq,
         }
+        if drifted:
+            out["discarded_live_oid"] = expected_live
+        return out
 
     def _restore_many(
         self,
@@ -1408,6 +1440,7 @@ class Engine:
         dry_run: bool,
         source: str,
         extra: list[dict[str, Any]],
+        discard_drift: bool = False,
     ) -> dict[str, Any]:
         blocked: list[dict[str, Any]] = []
         plan: list[tuple[RecordRef, dict[str, Any], str, bool]] = []
@@ -1420,7 +1453,7 @@ class Engine:
             expected_head = head.get("oid") if head else None
             expected_live = hash_doc(live, coll) if live is not None else None
             seed_missing = live is None
-            if live is not None and head and expected_live != expected_head:
+            if live is not None and head and expected_live != expected_head and not discard_drift:
                 blocked.append(
                     {
                         "collection": ref.collection,
@@ -1444,7 +1477,7 @@ class Engine:
                     }
                 )
                 continue
-            if live is not None and expected_head == target["oid"]:
+            if live is not None and expected_head == target["oid"] and expected_live == expected_head:
                 results.append(
                     {
                         "collection": ref.collection,
@@ -1628,8 +1661,15 @@ class Engine:
         rows = sorted(rows, key=lambda row: (row.get("recorded_at"), row["collection"], row["record_id"], row["seq"]), reverse=True)
         return rows[:limit] if limit is not None else rows
 
-    def tag(self, name: str) -> list[dict[str, Any]]:
+    def tag(self, name: str, *, force: bool = False) -> list[dict[str, Any]]:
+        """Label every record's current version. A tag name already in use is refused unless
+        `force`: reusing it silently moves the rollback point `restore --tag` goes back to."""
         self._authorize("tag")
+        if not force and self.adapter.query_history(tag=name, limit=1, order="desc", with_doc=False):
+            raise ValueError(
+                f"tag {name!r} already exists; pick a new name, or pass force to add the current "
+                f"versions to it (restore --tag then uses each record's newest tagged version)"
+            )
         tagged: list[dict[str, Any]] = []
         for ref in self._all_refs(include_history=True):
             head = self.adapter.get_head(ref.collection, ref.record_id)
@@ -2044,20 +2084,28 @@ def _drop_dotted(doc: dict[str, Any], path: str) -> None:
 
 
 def _apply_list_op(doc: dict[str, Any], path: str, op: ListOp) -> None:
+    """`+=` appends each value that is not already present, `-=` removes every match. A list
+    value means its elements (`orgs+=["a","b"]` adds a and b), never a nested list."""
+    if op.op not in {"append", "remove"}:
+        raise ValueError(f"unknown list op: {op.op!r}")
+    values = op.value if isinstance(op.value, list) else [op.value]
     current = _get_dotted(doc, path)
     if current is _MISSING or current is None:
         if op.op == "append":
-            _set_dotted(doc, path, [op.value])
+            fresh: list[Any] = []
+            for value in values:
+                if not any(_same_value(item, value) for item in fresh):
+                    fresh.append(value)
+            _set_dotted(doc, path, fresh)
         return
     if not isinstance(current, list):
         raise ValueError(f"{path}: {'+=' if op.op == 'append' else '-='} needs an array, found {type(current).__name__}")
     if op.op == "append":
-        if not any(_same_value(item, op.value) for item in current):
-            current.append(op.value)
-    elif op.op == "remove":
-        current[:] = [item for item in current if not _same_value(item, op.value)]
+        for value in values:
+            if not any(_same_value(item, value) for item in current):
+                current.append(value)
     else:
-        raise ValueError(f"unknown list op: {op.op!r}")
+        current[:] = [item for item in current if not any(_same_value(item, value) for value in values)]
 
 
 _MISSING = object()

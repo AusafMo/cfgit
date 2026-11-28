@@ -51,11 +51,11 @@ class Next:
 _STATE_REMEDIES: dict[str, Next] = {
     "changed_outside_cfgit": Next(
         why="The live record differs from what cfgit last recorded — something wrote it outside cfgit.",
-        remedy="Look at the drift, then fold it into history (adopt) or throw it away (restore), then retry.",
+        remedy="Look at the drift, then fold it into history (adopt) or throw it away (restore with --discard-drift / discard_drift=true; the discarded doc is kept in history meta), then retry.",
         commands=(
             "cfg diff {record} =HEAD =live",
             "cfg adopt {record} -m 'adopt out-of-band change'",
-            "cfg restore {record} =HEAD -m 'discard drift'",
+            "cfg restore {record} =HEAD --discard-drift -m 'discard drift'",
         ),
         docs="SKILL.md#reconcile-drift",
     ),
@@ -82,12 +82,12 @@ _STATE_REMEDIES: dict[str, Next] = {
     ),
     "stale_base": Next(
         why="Another write landed on this record after your change was computed from it, so applying yours would have undone theirs. Nothing was written.",
-        remedy="Rerun the same command; it recomputes from the current version.",
-        commands=("cfg log {record} -n 3",),
+        remedy="cfg set / edit / promote: rerun the same command; it recomputes from the current version. A full-document commit: re-read the record (cfg show {record} =live), re-apply your edit to that doc, and commit again with its oid as expected_live_oid.",
+        commands=("cfg log {record} --limit 3", "cfg show {record} =live"),
     ),
     "blocked_by_references": Next(
         why="Other records mention this id, so deleting it could leave them pointing at nothing. Nothing was deleted.",
-        remedy="Update the records listed under impact.affected_records first, or rerun with --force if the references are stale.",
+        remedy="Update the records (and code) listed under impact.affected_records first, or rerun with --force (force=true) if the references are stale.",
         commands=("cfg impact {record}",),
     ),
     "new": Next(
@@ -102,14 +102,24 @@ _STATE_REMEDIES: dict[str, Next] = {
     ),
     "stale": Next(
         why="The branch moved after this PR was created, so the merge base is out of date.",
-        remedy="Recreate the PR from the current branch tip, or rebase the branch, then merge.",
+        remedy="Close this PR and open a new one from the current branch tip (pr close, then pr create), then merge.",
         commands=(),
         docs="SKILL.md",
     ),
     "would_commit": Next(
         why="Dry run: this is the field-level delta cfgit would write. Nothing was written.",
-        remedy="Rerun without --dry-run to apply.",
-        commands=("cfg commit {record} --from <file> -m '<why>'",),
+        remedy="Rerun the same command without --dry-run (dry_run=false) to apply.",
+        commands=(),
+    ),
+    "fields_removed": Next(
+        why="Commit replaces the whole document, and this one leaves out fields live has, so they would be deleted. Nothing was written.",
+        remedy="Send the full document (show =live, edit, commit), use set for a partial edit, or pass allow_remove_fields=true if deleting those fields is intended.",
+        commands=("cfg show {record} =live",),
+    ),
+    "source_drifted": Next(
+        why="The source record was changed outside cfgit, so its live doc is not a recorded version. Promoting it would ship an unreviewed change. Nothing was written.",
+        remedy="Adopt the change in the source env first (then promote), or promote a recorded version with --ref @<seq> / =HEAD.",
+        commands=("cfg --env <from> diff {record} =HEAD =live", "cfg --env <from> adopt {record} -m 'adopt before promote'"),
     ),
     "dry_run": Next(
         why="Dry run: this is what would change. Nothing was written.",
