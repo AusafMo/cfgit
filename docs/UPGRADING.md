@@ -1,5 +1,53 @@
 # Upgrading
 
+## 0.5.x → 0.6.0
+
+No data or config migration. The change: impact analysis is part of `cfgit` now. `cfg impact`,
+the `cfg rm` reference check, `code_refs` scanning and `--llm` narration work on a plain
+`pip install cfgit`, with no extra dependencies.
+
+### Upgrade
+
+`cfgit-impact` 0.5.x pins `cfgit<0.6`, so `pip install -U cfgit` alone gives a dependency
+conflict while it is installed. Remove it first (recommended):
+
+```bash
+pip uninstall -y cfgit-impact
+pip install -U 'cfgit>=0.6'
+```
+
+With pipx: `pipx uninject cfgit cfgit-impact`, then `pipx upgrade cfgit`.
+
+If you can't remove it yet, upgrade both together: `pip install -U cfgit cfgit-impact`.
+`cfgit-impact` 0.6.0 is an empty compatibility package that re-exports `cfg.impact` under the
+old names and emits a `DeprecationWarning`. It gets no versions after 0.6.x.
+
+### What changes
+
+- **Imports.** `cfg_impact.overview`, `cfg_impact.code_refs` and `cfg_impact.providers.*` are
+  now `cfg.impact.overview`, `cfg.impact.code_refs` and `cfg.impact.providers.*`. The old names
+  keep working only while the `cfgit-impact` 0.6 shim is installed.
+- **`cfg rm` checks references on every install.** Without the plugin, 0.5 skipped the
+  reference scan and deleted. 0.6 always scans and refuses with `blocked_by_references` when
+  another record (or code, per `code_refs`) mentions the id; pass `--force` to delete anyway.
+  `cfg promote --dry-run` always lists referencing records too.
+- **Providers are synchronous.** `BaseImpactProvider.complete()` and `.narrate()` are plain
+  methods now (they were `async`), and `cfg.impact.overview.overview()` no longer calls
+  `asyncio.run`, so it also works inside a running event loop. `overview_with_optional_llm`
+  is still an `async def` for old callers. A custom provider subclass must drop `async` from
+  `complete`.
+- **No `httpx`.** Narration uses the standard library. HTTPS uses `certifi`'s CA bundle when it
+  is installed, otherwise the system store; on a python.org macOS build without either, run
+  `Install Certificates.command` once (the error message says so).
+- **Default Claude model** for narration is `claude-sonnet-5-5` (was `claude-sonnet-4-20250514`).
+  Set `CFGIT_CLAUDE_MODEL` or pass `--model` to pin another.
+- **Human output.** In a terminal, `cfg impact` prints a readable report instead of one JSON
+  line; piped output and `--json` are unchanged (plus a `text` field). Each code reference now
+  also has `path`, relative to the config file. The web UI's impact panel lists the code
+  references.
+- The `cfgit[impact]` extra still exists (and installs nothing), so pinned install lines keep
+  resolving.
+
 ## 0.4.x → 0.5.0
 
 No data migration is needed. 0.5.0 reads the history, heads and config files 0.4.x wrote, and

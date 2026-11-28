@@ -15,7 +15,8 @@ MAX_MATCHES = 50
 
 def scan(code_refs: dict[str, Any], record_id: str, *, base_dir: Path) -> dict[str, Any]:
     """Search `roots` (relative to the config file) for `pattern`, with `{id}` replaced by the
-    escaped record id. Returns {"checked": True, "matches": [{file, line, text}], "truncated"}."""
+    escaped record id. Returns {"checked": True, "matches": [{file, path, line, text}], "truncated",
+    "missing_roots"}; `file` is absolute, `path` is relative to the config file when under it."""
     regex = re.compile(code_refs["pattern"].replace("{id}", re.escape(record_id)))
     globs = code_refs.get("globs") or []
     matches: list[dict[str, Any]] = []
@@ -28,7 +29,8 @@ def scan(code_refs: dict[str, Any], record_id: str, *, base_dir: Path) -> dict[s
             continue
         for path in _files(root_path, globs):
             for number, text in _grep(path, regex):
-                matches.append({"file": str(path), "line": number, "text": text.strip()[:200]})
+                matches.append({"file": str(path), "path": _relative(path, base_dir), "line": number,
+                                "text": text.strip()[:200]})
                 if len(matches) >= MAX_MATCHES:
                     return {"checked": True, "matches": matches, "truncated": True, "missing_roots": missing_roots}
     return {"checked": True, "matches": matches, "truncated": False, "missing_roots": missing_roots}
@@ -56,3 +58,10 @@ def _grep(path: Path, regex: re.Pattern[str]):
                     yield number, line
     except (UnicodeDecodeError, OSError):
         return
+
+
+def _relative(path: Path, base_dir: Path) -> str:
+    try:
+        return str(path.relative_to(base_dir))
+    except ValueError:
+        return str(path)

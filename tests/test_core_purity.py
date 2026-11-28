@@ -1,8 +1,8 @@
 # Copyright 2026 Mohammad Ausaf. Licensed under the Apache License, Version 2.0.
 """Enforce SPEC §1 inviolable rule 1: first-party core packages stay SDK-free.
 
-The DB drivers live only in cfg.adapters. Vendor LLM/http clients live only in
-plugins/cfg_impact. This greps source text so it catches dependency creep early.
+The DB drivers live only in cfg.adapters. LLM narration (cfg.impact) talks to providers over
+stdlib HTTP, never an SDK. This greps source text so it catches dependency creep early.
 """
 from __future__ import annotations
 

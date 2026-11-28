@@ -260,8 +260,7 @@ up front when `_id` is not ignored, so the record is `clean` right after the add
 runs as on `commit`.
 
 `cfg rm` deletes the live doc and records a tombstone version (`op: delete`) that carries the
-last doc, in one transaction. It refuses on drift like `commit`, and, when the cfgit-impact plugin
-is installed, it first scans other records for mentions of the id and refuses with
+last doc, in one transaction. It refuses on drift like `commit`, and it first scans other records for mentions of the id and refuses with
 `blocked_by_references` (listing them) unless you pass `--force`. A removed record shows as
 `deleted` in `status` and the UI; `cfg restore <record> @<seq>` re-inserts that version, and
 `cfg add` can create it again with history continuing from the tombstone.
@@ -297,7 +296,7 @@ cfg promote --tag release-x --from dev --to prod -m "release x"             # ev
   any would be refused. Records deleted in the source are reported as `deleted_in_source`, never
   deleted in the target.
 - `--dry-run` shows the field-level diff against the target, plus the records in the target that
-  reference the id (when cfgit-impact is installed).
+  reference the id.
 - A storage `_id` is never copied: the target keeps its own (a new record gets a fresh one).
 - Permission action `promote` is checked in the target env on top of `commit`/`add`, so
   `admin_actions = ["promote"]` restricts promotion specifically.
@@ -464,10 +463,11 @@ If the collection sets `code_refs` (see CONFIGURATION.md), the report also inclu
 an explicit "no code reference found", which is how a stale-record check finds rows nothing
 reads any more.
 
-The LLM provider layer lives in `plugins/cfg_impact`. `--llm` is blocked unless
-the record is allowlisted in `[connections].share_with_ai`. Providers are selected
-with `[connections].ai_provider` or `--provider`; the plugin supports `claude`,
-`openai`, and `gemini`.
+The LLM provider layer lives in `cfg.impact.providers` and uses only the standard library.
+`--llm` is blocked unless the record is allowlisted in `[connections].share_with_ai`.
+Providers are selected with `[connections].ai_provider` or `--provider`: `claude`, `openai`,
+or `gemini`. In a terminal, `cfg impact` prints a readable report (risk, references, code
+`file:line` hits, narration); pipe it or pass `--json` for the full JSON.
 
 ## UI
 

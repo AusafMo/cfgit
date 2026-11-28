@@ -1,21 +1,20 @@
 [project]
 name = "cfgit-impact"
-version = "0.5.1"
-description = "Optional cfgit plugin for deterministic system-impact summaries and opt-in LLM narration of database record diffs"
+version = "0.6.0"
+description = "Deprecated: impact analysis is built into cfgit>=0.6 (cfg.impact). This package only re-exports it for old imports."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 authors = [{ name = "Mohammad Ausaf" }]
 dependencies = [
-  "cfgit>=0.5.0,<0.6.0",
-  "httpx>=0.27",
+  "cfgit>=0.6.0,<0.7.0",
 ]
 
 [project.urls]
 Homepage = "https://github.com/AusafMo/cfgit"
 Repository = "https://github.com/AusafMo/cfgit"
 Issues = "https://github.com/AusafMo/cfgit/issues"
-Documentation = "https://github.com/AusafMo/cfgit/tree/main/plugins/cfg_impact#readme"
+Documentation = "https://github.com/AusafMo/cfgit/blob/main/docs/UPGRADING.md"
 
 [build-system]
 requires = ["hatchling"]

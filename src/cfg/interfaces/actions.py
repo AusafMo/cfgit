@@ -674,26 +674,18 @@ def rm(
     dry_run: bool = False,
     force: bool = False,
 ) -> tuple[dict[str, Any], int]:
-    """Delete a record with a tombstone in history. Runs the impact reference scan first
-    (when the cfgit-impact plugin is installed) and refuses if other records mention this id,
-    unless `force`."""
+    """Delete a record with a tombstone in history. Runs the impact reference scan first and
+    refuses if other records (or code, per `code_refs`) mention this id, unless `force`."""
+    from cfg.impact.overview import code_references, references
+
     ref = parse_record(record)
     if engine.adapter.get_record(ref.collection, ref.record_id) is None:
         raise NoSuchConfig(record)
-    try:
-        from cfg_impact.overview import code_references, references
-    except ImportError:
-        refs = None
-    else:
-        code = code_references(engine, record)
-        refs = references(engine, record) + [
-            {"file": m["file"], "line": m["line"], "text": m["text"]} for m in code["matches"]
-        ]
-    impact_info: dict[str, Any] = (
-        {"available": False, "note": "install cfgit-impact to check references before deleting"}
-        if refs is None
-        else {"available": True, "affected_records": refs}
-    )
+    code = code_references(engine, record)
+    refs = references(engine, record) + [
+        {"file": m["file"], "path": m["path"], "line": m["line"], "text": m["text"]} for m in code["matches"]
+    ]
+    impact_info: dict[str, Any] = {"available": True, "affected_records": refs}
     if refs and not force and not dry_run:
         return {
             "state": "blocked_by_references",
@@ -774,12 +766,9 @@ def _promote_one(
         result = target.commit(record, doc, message=message, allow_secret=allow_secret,
                                allow_type_change=allow_type_change, extra_meta={"promoted_from": provenance},
                                base_live_oid=hash_doc(target_live, coll))
-    try:
-        from cfg_impact.overview import references
-    except ImportError:
-        impact_info: dict[str, Any] = {"available": False}
-    else:
-        impact_info = {"available": True, "affected_records": references(target, label)}
+    from cfg.impact.overview import references
+
+    impact_info: dict[str, Any] = {"available": True, "affected_records": references(target, label)}
     return {"collection": record.collection, "record_id": record.record_id, **result,
             "from": provenance, "to": target.env, "impact": impact_info}
 
@@ -846,16 +835,11 @@ def impact(
     model: str | None = None,
     against: list[str] | None = None,
 ) -> tuple[dict[str, Any], int]:
-    try:
-        from cfg_impact.overview import overview
-    except ModuleNotFoundError as exc:
-        raise ValueError(
-            "cfgit-impact plugin is not installed. Install plugins/cfg_impact or cfgit-impact."
-        ) from exc
-    return (
-        overview(engine, record, a=a, b=b, use_llm=use_llm, provider=provider, model=model, against=against),
-        EXIT_OK,
-    )
+    from cfg.impact.overview import format_impact, overview
+
+    data = overview(engine, record, a=a, b=b, use_llm=use_llm, provider=provider, model=model, against=against)
+    data["text"] = format_impact(data)
+    return data, EXIT_OK
 
 
 def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None = None) -> tuple[Any, int]:
