@@ -1245,11 +1245,32 @@ class Engine:
         prepare = getattr(self.adapter, "prepare_insert", None)
         return prepare(ref.collection, out) if callable(prepare) else out
 
-    def restore(self, ref: RecordRef, target_ref: str, *, message: str) -> dict[str, Any]:
+    def restore(self, ref: RecordRef, target_ref: str, *, message: str, dry_run: bool = False) -> dict[str, Any]:
         self._authorize("restore")
-        self._ensure_atomic("restore")
         target = self.resolve_ref(ref, target_ref)
+        if dry_run:
+            return self._restore_preview(ref, target, target_ref, message=message)
+        self._ensure_atomic("restore")
         return self._restore_one(ref, target, message=message, restored_from=target_ref)
+
+    def _restore_preview(self, ref: RecordRef, target: dict[str, Any], target_ref: str, *, message: str) -> dict[str, Any]:
+        """Single-record restore preview: the same checks `_restore_one` makes, plus the
+        field-level changes live would undergo. Writes nothing."""
+        if target.get("op") == "delete":
+            raise ValueError(
+                f"{target_ref} is a delete (tombstone), not a version with content; "
+                f"restore the version before it, or remove the record with cfg rm"
+            )
+        live = self.adapter.get_record(ref.collection, ref.record_id)
+        if live is None:
+            head = self.adapter.get_head(ref.collection, ref.record_id)
+            if not (head and head.get("op") == "delete"):
+                raise NoSuchConfig(f"{ref.collection}:{ref.record_id}")
+        result = self._restore_many([(ref, target)], message=message, dry_run=True, source=target_ref, extra=[])
+        coll = self.config.collection(ref.collection)
+        before = version_content({"doc": live}, coll) if live is not None else {}
+        result["changes"] = diff_values(before, version_content(target, coll))
+        return result
 
     def restore_system_as_of(
         self,

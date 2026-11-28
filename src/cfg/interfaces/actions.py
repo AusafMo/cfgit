@@ -10,6 +10,7 @@ from typing import Any
 
 from cfg.adapters.base import AtomicityUnavailable, AmbiguousConfig, NoSuchConfig, StaleHead, StaleLive
 from cfg.core.authz import PermissionDenied, permission_role
+from cfg.core.codec import encode_extended_json
 from cfg.core.config import ProjectConfig, load_config
 from cfg.core.diff import format_diff
 from cfg.core.hashing import hash_doc
@@ -536,7 +537,13 @@ def recent_history(engine: Engine, *, limit: int | None = 50) -> tuple[list[dict
 
 
 def show(engine: Engine, record: str, ref: str) -> tuple[dict[str, Any], int]:
-    return engine.resolve_ref(parse_record(record), ref), EXIT_OK
+    """The version at `ref`. `doc` is Extended JSON ({"$date": ...}, {"$numberDecimal": ...},
+    {"$oid": ...}), the form commit/set/add accept, so show -> edit -> commit round-trips
+    without changing a stored type."""
+    version = dict(engine.resolve_ref(parse_record(record), ref))
+    if isinstance(version.get("doc"), dict):
+        version["doc"] = encode_extended_json(version["doc"])
+    return version, EXIT_OK
 
 
 def adopt(
@@ -587,11 +594,11 @@ def restore(
         result = engine.restore_system_tag(tag, message=message, dry_run=dry_run)
         code = restore_exit_code(result)
         return result, code
-    if dry_run:
-        raise ValueError("dry_run is only supported with system restore")
     if not record or not ref:
         raise ValueError("restore needs record and ref, or as_of/tag")
-    result = engine.restore(parse_record(record), ref, message=message)
+    result = engine.restore(parse_record(record), ref, message=message, dry_run=dry_run)
+    if dry_run:
+        return result, restore_exit_code(result)
     code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
     return result, code
 

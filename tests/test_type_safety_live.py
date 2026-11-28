@@ -159,3 +159,50 @@ def test_live_mongo_binary_uuid_promote_and_timestamps() -> None:
     finally:
         client.drop_database(db_dev)
         client.drop_database(db_prod)
+
+
+def test_live_mongo_show_edit_commit_round_trips_like_an_agent() -> None:
+    """The MCP read-modify-write loop: cfg_show =live -> edit one field -> cfg_commit with
+    expected_live_oid. `show` must hand back Extended JSON so no stored type changes."""
+    uri = _local_test_uri(os.environ.get("CFGIT_TEST_MONGO_URI"))
+    if not uri:
+        pytest.skip("set CFGIT_TEST_MONGO_URI to a local replica set")
+    pymongo = pytest.importorskip("pymongo")
+    from bson import Decimal128, ObjectId
+
+    suffix = uuid.uuid4().hex[:10]
+    db_name = f"cfgit_rmw_{suffix}"
+    project = ProjectConfig(
+        name="mongo-rmw",
+        path=Path("/tmp/.cfg.toml"),
+        history=HistoryConfig(history_collection=f"history_{suffix}", heads_collection=f"heads_{suffix}"),
+        collections=(CollectionConfig(name="widgets", id_field="id"),),
+        envs={"dev": EnvConfig(name="dev", database="mongo", uri=uri, db=db_name)},
+    )
+    client = pymongo.MongoClient(uri, tz_aware=True)
+    owner = ObjectId()
+    try:
+        client[db_name]["widgets"].insert_one({
+            "id": "alpha", "value": 1, "starts_at": WHEN, "price": Decimal128("1.50"), "owner": owner,
+        })
+        engine = _engine(project)
+        engine.init()
+        engine.import_records(RecordRef("widgets", "alpha"), message="seed")
+
+        def call(name: str, payload: dict) -> dict:
+            return json.loads(json.dumps(actions.envelope(actions.run_named_action, name, engine, payload)))
+
+        shown = call("show", {"record": "widgets:alpha", "ref": "=live"})
+        doc = shown["data"]["doc"]
+        assert doc["starts_at"] == {"$date": "2026-11-19T08:30:00.123000Z"} and doc["owner"] == {"$oid": str(owner)}
+        doc["value"] = 2
+        result = call("commit", {"record": "widgets:alpha", "doc": doc, "message": "agent edit",
+                                 "expected_live_oid": shown["data"]["oid"]})
+        assert result["status"] == "ok" and result["data"]["state"] == "committed", result
+
+        live = client[db_name]["widgets"].find_one({"id": "alpha"})
+        assert live["value"] == 2 and live["starts_at"] == WHEN
+        assert live["price"] == Decimal128("1.50") and live["owner"] == owner
+        assert call("status", {"record": "widgets:alpha"})["data"][0]["state"] == "clean"
+    finally:
+        client.drop_database(db_name)
