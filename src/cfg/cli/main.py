@@ -187,7 +187,7 @@ def _parser() -> argparse.ArgumentParser:
     p_import.add_argument("--allow-secret", action="store_true")
     p_import.add_argument("--allow-type-change", action="store_true",
                         help="allow replacing a live datetime/decimal/ObjectId with another type (audited in history)")
-    p_import.add_argument("--dry-run", action="store_true", help="with --from: preview the bulk write without applying")
+    p_import.add_argument("--dry-run", action="store_true", help="preview what would be imported (or, with --from, the bulk write) without writing")
     p_import.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_export = sub.add_parser("export", help="dump live documents to a portable, re-importable JSON snapshot")
@@ -311,11 +311,14 @@ def _parser() -> argparse.ArgumentParser:
     p_restore.add_argument("--as-of", dest="as_of")
     p_restore.add_argument("--tag", dest="tag")
     p_restore.add_argument("--dry-run", action="store_true")
+    p_restore.add_argument("--discard-drift", action="store_true",
+                           help="single record: overwrite a live doc changed outside cfgit (the discarded doc is kept in history meta)")
     p_restore.add_argument("-m", "--message", required=True)
     p_restore.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
     p_tag = sub.add_parser("tag")
     p_tag.add_argument("name")
+    p_tag.add_argument("--force", action="store_true", help="reuse a tag name that already exists (moves the rollback point)")
 
     sub.add_parser("fsck")
 
@@ -427,6 +430,7 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             _parse_record(args.record) if args.record else None,
             message=args.message,
             allow_secret=args.allow_secret,
+            dry_run=args.dry_run,
         )
         return result, EXIT_OK
 
@@ -689,14 +693,15 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
             return result, code
         if not args.record or not args.ref:
             raise ValueError("restore needs record and ref, or --as-of/--tag")
-        result = engine.restore(_parse_record(args.record), args.ref, message=args.message, dry_run=args.dry_run)
+        result = engine.restore(_parse_record(args.record), args.ref, message=args.message, dry_run=args.dry_run,
+                                discard_drift=args.discard_drift)
         if args.dry_run:
             return result, _restore_exit_code(result)
         code = EXIT_DIRTY if result.get("state") == "changed_outside_cfgit" else EXIT_OK
         return result, code
 
     if args.cmd == "tag":
-        return engine.tag(args.name), EXIT_OK
+        return engine.tag(args.name, force=args.force), EXIT_OK
 
     if args.cmd == "fsck":
         return {
