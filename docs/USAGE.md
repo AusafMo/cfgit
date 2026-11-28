@@ -434,6 +434,11 @@ cfg impact agent_configs:agent_planner \
   --llm --json
 ```
 
+If the collection sets `code_refs` (see CONFIGURATION.md), the report also includes
+`code_references`: each `file:line` in your application code that reads this record's id, or
+an explicit "no code reference found", which is how a stale-record check finds rows nothing
+reads any more.
+
 The LLM provider layer lives in `plugins/cfg_impact`. `--llm` is blocked unless
 the record is allowlisted in `[connections].share_with_ai`. Providers are selected
 with `[connections].ai_provider` or `--provider`; the plugin supports `claude`,
