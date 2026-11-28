@@ -18,6 +18,12 @@ change it makes, and refuses to overwrite a change it did not record.
   <img src="docs/assets/cfgit-drift.gif" alt="Someone edits a record straight in Mongo; cfg status flags the drift, cfg set refuses to overwrite it and explains the fix, then adopt and the edit go through and status is clean" width="75%" />
 </p>
 
+**Try it in one command** (nothing to set up: it brings its own throwaway database, about 10 seconds):
+
+```bash
+uvx --python 3.12 --from 'cfgit[demo]' cfg demo
+```
+
 ## What you get
 
 - **Drift detection.** `cfg status` shows records someone changed outside cfgit; `cfg diff`
