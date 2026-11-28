@@ -412,7 +412,8 @@ class Engine:
         if branch_ref is None:
             raise ValueError("PR head branch is main")
         if branch_ref.get("head_commit_id") != pr.get("head_commit_id"):
-            raise ValueError("PR is stale: head branch moved after PR creation")
+            return {"state": "stale", "reason": "the branch got new commits after this PR was opened",
+                    "pr": pr_id, "runtime_mutated": False}
         latest = self._branch_latest_by_record(pr["head_branch"])
         if not latest:
             raise ValueError("PR has no records to merge")
@@ -432,7 +433,7 @@ class Engine:
             if expected_head != base_head:
                 return {
                     "state": "stale",
-                    "reason": "main moved since branch commit",
+                    "reason": "main moved after this record was committed on the branch, so the draft is based on an older version",
                     "collection": ref.collection,
                     "record_id": ref.record_id,
                     "head_oid": expected_head,
@@ -1877,8 +1878,9 @@ class Engine:
                 losses,
                 f"write would change the type of {len(losses)} live field(s): {shown}{more}. "
                 f"Hashes treat these as equal, so the change would be invisible in diffs. "
-                f'Send dates as {{"$date": "..."}} (what `cfg export` writes), or rerun with '
-                f"--allow-type-change if this is intentional."
+                f'Send these values as Extended JSON ({{"$date": "..."}}, {{"$numberDecimal": "..."}}, '
+                f'{{"$oid": "..."}}; `cfg show <record> =live` and `cfg export` emit them), or rerun with '
+                f"--allow-type-change (allow_type_change) if this is intentional."
             )
         return {
             "allow_type_change": True,
@@ -2007,7 +2009,7 @@ def version_content(row: dict[str, Any], coll: CollectionConfig) -> dict[str, An
     return {} if row.get("op") == "delete" else strip_for_hash(row.get("doc") or {}, coll)
 
 
-_ISO_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$")
+_ISO_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
 
 
 def _with_text_date_warnings(result: dict[str, Any], live: dict[str, Any] | None, doc: dict[str, Any]) -> dict[str, Any]:

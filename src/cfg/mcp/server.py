@@ -51,7 +51,9 @@ Every tool returns {status, code, message, data, state, next}. `status` ("ok" | 
 "error" | "commit_unknown" | ...) and `state` are authoritative: a refusal is a normal result
 (status "dirty"/"error"), not an MCP error. MCP-level errors only mean bad arguments (unknown
 or missing arguments are rejected). `next` explains a refusal: `next.actions` are ready tool
-calls ({tool, args}); `next.commands` are the same in CLI spelling.
+calls ({tool, args}); `next.commands` are the same in CLI spelling. An action marked
+"writes": true changes data: preview it with dry_run and confirm with the user before running
+it. Writes to an env marked needs_approval carry a `warnings` entry: get the user's go first.
 A plain string that looks like a date on a new field is stored as text and comes back with a
 `warnings` entry; send {"$date": ...} for a date. This server is pinned to the .cfg.toml it
 started with; leave config_file unset.
@@ -333,11 +335,12 @@ def cfg_bulk_commit(
 def cfg_set(
     record: Annotated[str, Field(description="Record address as collection:id, e.g. agent_configs:refund_resolution.")],
     assignments: Annotated[
-        dict[str, Any] | list[dict[str, Any]] | str,
+        dict[str, Any] | list[dict[str, Any] | str] | str,
         Field(
             description=(
-                "Edits as a dotted-path→value map (e.g. {\"enabled\": true, \"retry.max\": 3}),"
-                " a list of {field, value, op} objects (op: set | append | remove), or a JSON string."
+                "Edits as a dotted-path→value map (e.g. {\"enabled\": true, \"retry.max\": 3}; preferred),"
+                " a list of {field, value, op} objects (op: set | append | remove) or of \"field=value\" strings,"
+                " or one \"field=value other=value\" string (each value is read as JSON when it parses, else as text)."
                 " List edits in a map: {\"orgs+=\": \"abc\"} appends if absent, {\"orgs-=\": \"abc\"} removes every match;"
                 " a list value applies to each element. Dates/decimals as Extended JSON ({\"$date\": ...})."
             )
@@ -896,7 +899,26 @@ def _call(
     author: str | None,
 ) -> dict[str, Any]:
     record = payload.get("record") if isinstance(payload, dict) else None
-    return actions.envelope(_call_inner, name, payload, config_file, env, author, record=record, env_name=env)
+    seen: dict[str, Any] = {}
+    result = actions.envelope(_call_inner, name, payload, config_file, env, author, seen, record=record, env_name=env)
+    engine = seen.get("engine")
+    if engine is not None and name in _WRITE_ACTIONS and not (isinstance(payload, dict) and payload.get("dry_run")):
+        env_cfg = engine.config.envs[engine.env]
+        if env_cfg.needs_approval:
+            # nothing in MCP can approve on the user's behalf: make every write to such an env say so
+            result.setdefault("warnings", []).append(
+                f"env {engine.env!r} is marked needs_approval: confirm with the user before writing here, "
+                "and preview with dry_run first"
+                + (" (identity mode is open, so this write is not attributed to a verified identity)"
+                   if env_cfg.identity.mode == "open" else "")
+            )
+    return result
+
+
+_WRITE_ACTIONS = {
+    "import", "commit", "bulk_commit", "set", "add", "rm", "promote", "adopt", "restore", "tag",
+    "pr_merge", "init",
+}
 
 
 def _startup_config() -> Path | None:
@@ -934,8 +956,11 @@ def _call_inner(
     config_file: str | None,
     env: str,
     author: str | None,
+    seen: dict[str, Any] | None = None,
 ) -> tuple[Any, int]:
     engine = actions.make_engine(ActionContext(config_file=_pinned(config_file), env=env, author=author))
+    if seen is not None:
+        seen["engine"] = engine
     return actions.run_named_action(name, engine, payload)
 
 

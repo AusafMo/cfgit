@@ -515,6 +515,11 @@ def test_pr_merge_blocks_stale_main_head() -> None:
 
     envelope = actions.envelope(actions.run_named_action, "pr_merge", engine, {"id": pr["id"]})
     assert envelope["status"] == "dirty" and envelope["state"] == "stale"  # a refusal, never "ok"
+    assert "show" in " ".join(envelope["next"]["commands"])  # re-apply on current main, not "rebase"
+
+    engine.branch_commit("router-test", RecordRef("demo", "alpha"), {"id": "alpha", "value": 4}, message="more")
+    moved = actions.envelope(actions.run_named_action, "pr_merge", engine, {"id": pr["id"]})
+    assert moved["status"] == "dirty" and moved["state"] == "stale"  # was a bare error with no state
 
 
 def test_pr_merge_applies_multi_record_batch_atomically() -> None:

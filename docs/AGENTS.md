@@ -151,8 +151,11 @@ Every tool returns one envelope:
 `status` and `state` are authoritative; branch on them. A refusal is a normal result,
 not an MCP error (MCP-level errors mean invalid arguments). `next` is present when the
 outcome needs action: `next.actions` lists ready tool calls (`{"tool": "cfg_restore", "args":
-{...}}`), and `next.commands` the same in CLI spelling. Both name the env the remedy applies
-to (after a promote, the target env).
+{...}, "writes": true}`), and `next.commands` the same in CLI spelling (refs quoted, so they
+paste into zsh). Both name the env the remedy applies to (after a promote, the target env).
+An action with `"writes": true` is a suggestion: preview it with `dry_run` and confirm with the
+user before running it. Every write to an env with `needs_approval = true` returns a
+`warnings` entry saying so.
 `commit_unknown` means the database lost the commit acknowledgement and cfgit could not
 read back whether it landed: check `cfg_log` for the `seq` in `data.records` before
 retrying.

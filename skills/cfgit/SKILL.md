@@ -77,8 +77,10 @@ When the user has a datastore but no `.cfg.toml` yet, help them go from zero to 
    - Preview any commit before writing with `cfg commit <record> --from <file> --dry-run --json`
      (returns `would_commit` with the delta and `impact`, or `changed_outside_cfgit`/`noop`; writes nothing).
    - A commit replaces the WHOLE document. Start from the live doc (`cfg show <record> =live --json`, Extended JSON), edit it, and commit it; never send a partial doc to commit (use `cfg set`).
-   - Every outcome now carries a top-level `next` block (why + remedy + copy-paste `commands`);
-     on a refusal, follow `next.commands` rather than guessing.
+   - Every outcome carries a top-level `next` block (why + remedy + `commands`, and over MCP ready
+     `actions`). Use it instead of guessing, but an action marked `writes: true` (adopt, restore,
+     ...) is a suggestion: preview it and confirm with the user before running it, above all in
+     production.
    - For a coupled multi-record change, write a batch JSON file and run `cfg commit --bulk-from <file> -m "<message>" --json`. The batch file can be `[{"record":"collection:id","doc":{...}}]` or `{"collection:id": {...}}`. Preview a collection-scale batch first with `cfg commit --bulk-from <file> --dry-run --json` — it reports each record's `would_commit`/`noop`/`changed_outside_cfgit` and writes nothing.
    - Before a risky bulk change, snapshot the current live docs with `cfg export --out backup.json --json` (a portable, re-importable artifact stamped with head seq/oid). If export prints a size warning, the config may be pointed at a data-plane collection (events/content/jobs) cfgit is not built to version — flag it. To roll back, `cfg import --from backup.json -m "<message>" --json` writes them back through the drift-guarded path (preview with `--dry-run`). If it returns `partial` with `cancelled: true` (the user interrupted), already-applied records are durable and rerunning the same command resumes. For an in-tool rollback with no file, use `cfg tag` + `cfg restore --tag` instead.
    - For a draft branch, use `cfg --branch <branch> commit <record> --from <file> -m "<message>" --json` or `cfg --branch <branch> commit --bulk-from <file> -m "<message>" --json`. This writes cfgit refs only; runtime is unchanged.
@@ -137,7 +139,11 @@ instructions on connect; the essentials:
 - `cfg_promote` with the default `ref="=live"` refuses a drifted source
   (`source_drifted`); adopt it in the source env or promote `@<seq>`.
 - Branch on the envelope's `status` and `state`, not on MCP errors. On a refusal, `next.actions`
-  are ready tool calls (with the right `env`); `next.commands` are the CLI spelling. `stale_base`: re-read and redo the edit (`cfg_set`: just
+  are ready tool calls (with the right `env`); `next.commands` are the CLI spelling. Actions marked
+  `writes: true` need a dry run and the user's go first. A result with `warnings` about a
+  `needs_approval` env means: stop and confirm with the user before writing there again.
+- A PR merge refused for drift: discarding the drift keeps the PR mergeable; adopting it makes the
+  PR stale (then re-commit the change on the branch from current main and open a new PR). `stale_base`: re-read and redo the edit (`cfg_set`: just
   rerun). `commit_unknown`: check `cfg_log` for the `seq` in `data.records` before retrying.
 
 Tools:
