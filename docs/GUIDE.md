@@ -449,15 +449,30 @@ Refs:
 ## Local UI
 
 `cfg ui` starts a localhost-only web UI over the same action layer as the CLI and
-MCP server. It reads like a git client: a collection-and-record tree on the left,
-a recent-activity rail before you select anything, per-record commit graphs, and
-a line-aligned side-by-side diff that collapses unchanged context (expandable in
-place) and keeps the field name pinned while you scroll. The recent activity view
-surfaces live drift and the latest cfgit commits across all configured records,
-so you can see what changed recently without opening records one by one. It can
-run status, diff, impact, commit, branch draft commits, PR open and merge, log,
-show, adopt, restore, tag, init, import, and fsck, and ships dark and light
-themes.
+MCP server. It opens on an Inbox: every record changed outside cfgit gets a card
+with its first changed fields, recorded against live, and Discard, Adopt and
+Review buttons. Review one by one walks the drifted records, and `j` and `k` move
+between them.
+
+Selecting a record shows its system impact (computed locally), a line-aligned
+side-by-side diff that collapses unchanged context and keeps the field name pinned
+while you scroll, and its version history, where any older version can be
+restored. LLM narration is opt-in behind its own button, because it sends the
+record's diff to your configured provider.
+
+Every write confirms first. Adopt, discard and restore show the local impact
+before you commit to them, merge lists the records it will write, and deleting a
+branch asks you to type its name.
+
+The Branches view shows what each draft branch holds compared with main. Pull
+requests lists the open PRs and the draft branches ready to open one; the
+selected one shows its changed records, its diff and a single action, open or
+merge. With a draft branch as the working branch, a record's view offers
+an **Edit on** *branch* button for a draft commit.
+
+Keyboard: `/` finds a record, `r` refreshes, `j` and `k` step through drift, and
+Esc and Enter cancel and confirm dialogs. It ships light and dark themes and works
+offline.
 
 By default it binds to `127.0.0.1:8765` and tries the next free ports if needed:
 
@@ -598,8 +613,8 @@ cfg impact agent_configs:brief_classifier \
   --against agent_configs:critic --against agent_configs:shot_breakdown --llm
 ```
 
-In the web UI the same scoping is a click: select records in the left tree and the
-button reads `Impact (2)`, scoping the analysis to that set.
+In the web UI the same scoping is a click: Cmd- or Ctrl-click records in the left
+tree to add them, and the impact panel re-runs against that set.
 
 Provider selection comes from `[connections].ai_provider` in `.cfg.toml`, unless
 you pass `--provider`. `--llm` is gated by `[connections].share_with_ai`; add
