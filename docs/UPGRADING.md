@@ -1,5 +1,10 @@
 # Upgrading
 
+## 0.6.4 → 0.6.5
+
+Nothing to change. New: a `cfgit` command (an alias of `cfg`) and `cfg mcp`, which runs the MCP
+server like `cfg-mcp`. cfgit is listed on the MCP Registry as `io.github.AusafMo/cfgit`.
+
 ## 0.6.3 → 0.6.4
 
 Nothing to change. Package metadata only: the PyPI Homepage and Documentation links now point
