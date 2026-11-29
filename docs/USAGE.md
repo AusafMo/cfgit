@@ -457,6 +457,7 @@ Tag the current HEAD of every configured record:
 
 ```bash
 cfg tag before-router-change
+cfg tag                         # list the existing tags
 ```
 
 A tag name that already exists is refused: reusing it would silently move the rollback

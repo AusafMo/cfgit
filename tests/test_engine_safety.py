@@ -689,7 +689,11 @@ class FakeAdapter:
         return rows[:limit] if limit is not None else rows
 
     def list_tags(self) -> list[dict]:
-        return []
+        counts: dict[str, int] = {}
+        for row in self.history:
+            for tag in row.get("tags") or []:
+                counts[tag] = counts.get(tag, 0) + 1
+        return [{"tag": tag, "count": counts[tag]} for tag in sorted(counts)]
 
     def put_ref(self, doc: dict) -> None:
         stored = deepcopy(doc)

@@ -52,8 +52,8 @@ mongo = ["pymongo>=4.6"]
 postgres = ["psycopg[binary]>=3.2"]
 cli = ["click>=8.1", "rich>=13.0"]
 # mcp 2.0 relocated FastMCP off `mcp.server.fastmcp`, which cfg/mcp/server.py imports.
-# Cap below 2.0 until the server is ported to the 2.x API.
-mcp = ["mcp>=1.0,<2"]
+# Cap below 2.0 until the server is ported to the 2.x API. 1.10 added tool titles and annotations.
+mcp = ["mcp>=1.10,<2"]
 validate = ["jsonschema>=4.18"]   # only for collections with validate = { schema = ... }
 # `cfg demo`: a throwaway Postgres. pgserver embeds one (no Docker) but ships wheels only up to
 # Python 3.12, so the advertised one-liner pins it: uvx --python 3.12 --from 'cfgit[demo]' cfg demo

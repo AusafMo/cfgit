@@ -47,6 +47,9 @@ def test_live_mongo_history_contract_when_local_uri_is_set() -> None:
         engine.import_records(RecordRef(collection, "alpha"), message="initial import")
 
         assert engine.status(RecordRef(collection, "alpha"))[0].state == "clean"
+        assert engine.tag_list() == []
+        engine.tag("v1")
+        assert engine.tag_list() == [{"tag": "v1", "count": 1}]
         rows = engine.log(RecordRef(collection, "alpha"))
         assert rows and "_id" not in rows[0] and "doc" not in rows[0]
         json.dumps(to_json(rows))
@@ -91,6 +94,9 @@ def test_live_postgres_history_contract_when_local_uri_is_set() -> None:
         engine.import_records(RecordRef(table, "alpha"), message="initial import")
 
         assert engine.status(RecordRef(table, "alpha"))[0].state == "clean"
+        assert engine.tag_list() == []
+        engine.tag("v1")
+        assert engine.tag_list() == [{"tag": "v1", "count": 1}]
         rows = engine.log(RecordRef(table, "alpha"))
         assert rows and "doc" not in rows[0]
         json.dumps(to_json(rows))

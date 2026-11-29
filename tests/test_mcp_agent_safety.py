@@ -268,3 +268,48 @@ def test_writes_to_a_needs_approval_env_carry_a_warning(mcp_engine) -> None:
     preview = call(server, "cfg_set", {"record": "demo:flag", "assignments": {"enabled": False}, "message": "m",
                                        "dry_run": True})
     assert "warnings" not in preview
+
+
+def test_cfg_tag_without_a_name_lists_tags_and_writes_nothing(mcp_engine) -> None:
+    server, _, adapter = mcp_engine
+    assert call(server, "cfg_tag", {})["data"] == []
+    call(server, "cfg_tag", {"name": "release-1"})
+    history_before = [dict(row) for row in adapter.history]
+    listed = call(server, "cfg_tag", {})
+    assert listed["status"] == "ok" and listed["data"] == [{"tag": "release-1", "count": 2}]
+    assert "warnings" not in listed
+    assert adapter.history == history_before
+
+
+READ_ONLY_TOOLS = {
+    "cfg_whoami", "cfg_status", "cfg_doctor", "cfg_export", "cfg_diff", "cfg_impact", "cfg_log",
+    "cfg_recent_history", "cfg_show", "cfg_branch_list", "cfg_branch_diff", "cfg_branch_log",
+    "cfg_pr_list", "cfg_pr_show", "cfg_fsck", "cfg_identity_hash",
+}
+DESTRUCTIVE_TOOLS = {
+    "cfg_import", "cfg_commit", "cfg_bulk_commit", "cfg_set", "cfg_promote", "cfg_rm", "cfg_restore",
+    "cfg_branch_delete", "cfg_pr_merge",
+}
+
+
+def test_every_tool_has_a_title_and_honest_behaviour_hints() -> None:
+    from cfg.mcp import server
+
+    tools = asyncio.run(server.mcp.list_tools())
+    assert len(tools) == 33
+    for tool in tools:
+        hints = tool.annotations
+        assert tool.title and hints is not None and hints.title == tool.title, tool.name
+        assert hints.readOnlyHint is (tool.name in READ_ONLY_TOOLS), tool.name
+        assert hints.destructiveHint is (tool.name in DESTRUCTIVE_TOOLS), tool.name
+        # only narration (an AI provider) and the update check (PyPI) leave the databases
+        assert hints.openWorldHint is (tool.name in {"cfg_impact", "cfg_check_update"}), tool.name
+
+
+def test_every_tool_and_parameter_is_described() -> None:
+    from cfg.mcp import server
+
+    for tool in asyncio.run(server.mcp.list_tools()):
+        assert len(tool.description or "") >= 150, tool.name
+        for name, schema in tool.inputSchema["properties"].items():
+            assert schema.get("description"), f"{tool.name}.{name}"

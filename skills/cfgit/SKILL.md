@@ -99,7 +99,7 @@ When the user has a datastore but no `.cfg.toml` yet, help them go from zero to 
 5. Restore.
    - Single record: `cfg restore <record> <ref> --dry-run -m "<message>" --json` (shows the field changes), then without `--dry-run`
    - A system restore never deletes: records created after the tag/as-of point are reported (`not_in_tag` / `did_not_exist`) and stay live.
-   - Tags are rollback points: `cfg tag <name>` refuses a name that already exists unless `--force`.
+   - Tags are rollback points: `cfg tag <name>` refuses a name that already exists unless `--force`. `cfg tag` with no name lists them.
    - System preview: `cfg restore --as-of YYYY-MM-DD --dry-run -m "<message>" --json`
    - System apply only when the author is allowed: `cfg restore --as-of YYYY-MM-DD -m "<message>" --json`
 
