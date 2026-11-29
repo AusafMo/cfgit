@@ -69,6 +69,7 @@ Documentation = "https://ausafmo.com/cfgit-docs.html"
 
 [project.scripts]
 cfg = "cfg.cli.main:main"
+cfgit = "cfg.cli.main:main"
 cfg-mcp = "cfg.mcp.server:main"
 
 [build-system]
