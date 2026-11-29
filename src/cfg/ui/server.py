@@ -1038,6 +1038,8 @@ UI_HTML = r"""<!doctype html>
       .cols,.app.pr-mode .cols,.app.branches-mode .cols,.app.activity-mode .cols{grid-template-columns:minmax(0,1fr);grid-template-areas:none;grid-template-rows:none;display:flex;flex-direction:column}
       .pane{border:0;border-bottom:1px solid var(--edge);min-height:0}
       .records-pane{max-height:44vh}
+      .app.pr-mode .history-pane{order:-1;max-height:46vh}
+      .app.pr-mode .history-pane .scroll{max-height:46vh}
       .records-pane .scroll{max-height:30vh}
       .history-pane .scroll{max-height:none}
       .paperwrap{padding:12px;overflow:visible}
