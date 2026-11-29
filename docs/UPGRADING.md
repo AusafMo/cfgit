@@ -1,5 +1,16 @@
 # Upgrading
 
+## 0.6.5 → 0.6.6
+
+- The `[mcp]` extra now needs `mcp>=1.10`, the first version with tool titles and behaviour hints.
+  `pip install -U 'cfgit[mcp]'` and `uvx` pick it up. `pipx upgrade cfgit` does not upgrade an
+  injected `mcp`; run `pipx inject cfgit 'mcp>=1.10,<2'` too. An older `mcp` still starts the
+  server, without the hints.
+- New: `cfg tag` (and the `cfg_tag` MCP tool) with no name lists the existing tags. With a name it
+  behaves as before.
+- MCP tools now carry titles and `readOnlyHint` / `destructiveHint` / `idempotentHint` /
+  `openWorldHint` annotations, and clearer descriptions. No tool was renamed or removed.
+
 ## 0.6.4 → 0.6.5
 
 Nothing to change. New: a `cfgit` command (an alias of `cfg`) and `cfg mcp`, which runs the MCP
