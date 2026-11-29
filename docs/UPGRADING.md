@@ -1,5 +1,11 @@
 # Upgrading
 
+## 0.6.2 → 0.6.3
+
+Nothing to change. `cfg ui` is redesigned: it opens on an inbox of records changed outside
+cfgit, and adopt, discard and restore now preview their impact before you confirm. The API is
+unchanged.
+
 ## 0.6.1 → 0.6.2
 
 Nothing to change. New: `cfg demo` (`uvx --python 3.12 --from 'cfgit[demo]' cfg demo`), a
