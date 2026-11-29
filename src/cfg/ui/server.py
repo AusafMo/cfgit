@@ -675,7 +675,8 @@ UI_HTML = r"""<!doctype html>
     .risk.high,.risk.breaking{color:var(--red);background:var(--red-bg)}
     .impact .ib{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
     .impact .sum{font-size:14px;line-height:1.55;color:var(--ink);letter-spacing:-.01em}
-    .impact .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--dim)}
+    .impact .row{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;font-size:12px;color:var(--dim)}
+    .impact .row>.k{padding-top:3px}
     .impact .row .k{font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);min-width:96px}
     .cat{font-family:var(--mono);font-size:11px;padding:2px 9px;border-radius:999px;border:0;background:var(--panel2);box-shadow:inset 0 0 0 1px var(--edge);color:var(--ink)}
     .aff{font-family:var(--mono);font-size:11.5px;color:var(--dim)}
