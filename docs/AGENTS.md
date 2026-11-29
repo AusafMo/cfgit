@@ -51,7 +51,10 @@ the history entry's `meta.discarded_drift`).
 - **`cfg_promote` with the default `ref="=live"` refuses a drifted source**
   (`source_drifted`): adopt it in the source env first, or promote a recorded `@<seq>`.
 - **`cfg_tag` refuses a name that already exists** unless `force=true`, so a rollback
-  point is never moved by accident.
+  point is never moved by accident. `cfg_tag` with no `name` lists the existing tags.
+- **Tool hints:** every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
+  `idempotentHint`, `openWorldHint`) and a title, so a client can tell reads from writes
+  before calling.
 - **A system restore never deletes.** Records created after the tag / `as_of` point
   are reported (`not_in_tag` / `did_not_exist`) and left live.
 

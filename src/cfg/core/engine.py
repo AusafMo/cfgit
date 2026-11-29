@@ -1721,6 +1721,10 @@ class Engine:
         rows = sorted(rows, key=lambda row: (row.get("recorded_at"), row["collection"], row["record_id"], row["seq"]), reverse=True)
         return rows[:limit] if limit is not None else rows
 
+    def tag_list(self) -> list[dict[str, Any]]:
+        """Every tag in this env with how many record versions carry it, sorted by name."""
+        return self.adapter.list_tags()
+
     def tag(self, name: str, *, force: bool = False) -> list[dict[str, Any]]:
         """Label every record's current version. A tag name already in use is refused unless
         `force`: reusing it silently moves the rollback point `restore --tag` goes back to."""

@@ -337,8 +337,8 @@ def _parser() -> argparse.ArgumentParser:
     p_restore.add_argument("-m", "--message", required=True)
     p_restore.add_argument("--no-validate", action="store_true", help="skip the collection validator (emergency; recorded in history)")
 
-    p_tag = sub.add_parser("tag")
-    p_tag.add_argument("name")
+    p_tag = sub.add_parser("tag", help="label every record's current version; with no name, list the tags")
+    p_tag.add_argument("name", nargs="?", help="omit to list existing tags")
     p_tag.add_argument("--force", action="store_true", help="reuse a tag name that already exists (moves the rollback point)")
 
     sub.add_parser("fsck")
@@ -743,6 +743,8 @@ def _dispatch(engine: Engine, args: argparse.Namespace) -> tuple[Any, int]:
         return result, code
 
     if args.cmd == "tag":
+        if args.name is None:
+            return engine.tag_list(), EXIT_OK
         return engine.tag(args.name, force=args.force), EXIT_OK
 
     if args.cmd == "fsck":

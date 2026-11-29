@@ -754,7 +754,10 @@ def restore(
     return result, code
 
 
-def tag(engine: Engine, name: str, *, force: bool = False) -> tuple[list[dict[str, Any]], int]:
+def tag(engine: Engine, name: str | None, *, force: bool = False) -> tuple[list[dict[str, Any]], int]:
+    # no name lists the existing tags (read-only); a name labels every record's current version
+    if name is None:
+        return engine.tag_list(), EXIT_OK
     return engine.tag(name, force=force), EXIT_OK
 
 
@@ -1169,7 +1172,7 @@ def run_named_action(name: str, engine: Engine, payload: dict[str, Any] | None =
             discard_drift=bool(payload.get("discard_drift")),
         )
     if name == "tag":
-        return tag(engine, _required(payload, "name"), force=bool(payload.get("force")))
+        return tag(engine, _blank_to_none(payload.get("name")), force=bool(payload.get("force")))
     if name == "branch_list":
         return branch_list(engine)
     if name == "branch_create":

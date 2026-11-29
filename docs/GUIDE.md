@@ -349,10 +349,10 @@ deeplink) will surface as a failed connection. Install the extra:
 
 ```bash
 pip install 'cfgit[mcp,mongo,postgres]'            # pip / venv
-pipx inject cfgit 'mcp>=1.0,<2'     # if cfgit was installed via pipx
+pipx inject cfgit 'mcp>=1.10,<2'     # if cfgit was installed via pipx
 ```
 
-The extra currently pins `mcp>=1.0,<2` — the cfgit MCP server targets the mcp 1.x
+The extra currently pins `mcp>=1.10,<2` — the cfgit MCP server targets the mcp 1.x
 `FastMCP` API and is not yet ported to mcp 2.0.
 
 ## Record syntax
@@ -413,7 +413,7 @@ cfg log <record> [-n N] [--since 30d]
 cfg show <record> <ref>
 cfg adopt <record> -m "message"
 cfg adopt --all -m "message"
-cfg tag <name>
+cfg tag <name>                       # no name lists the tags
 cfg restore <record> <ref> -m "message"
 cfg restore --as-of <date> --dry-run -m "message"
 cfg restore --tag <name> --dry-run -m "message"
