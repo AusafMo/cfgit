@@ -9,13 +9,13 @@
     "id": "1276189142"
   },
   "websiteUrl": "https://ausafmo.com/cfgit",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "cfgit",
-      "version": "0.6.4",
+      "version": "0.6.5",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {

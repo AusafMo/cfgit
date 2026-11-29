@@ -1,6 +1,6 @@
 {
   "name": "cfgit",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "Version, diff, preview, promote and restore records in a live Mongo/Postgres datastore through drift-guarded writes",
   "author": {
     "name": "AusafMo"
