@@ -546,8 +546,8 @@ UI_HTML = r"""<!doctype html>
     .node .msg{font-size:13.5px;line-height:1.4;margin-bottom:5px;color:var(--ink)}
     .node.live .msg{color:var(--amber);font-weight:500}
     .node .sub{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;font-family:var(--mono);font-size:10.5px;color:var(--faint)}
-    .op{font-family:var(--mono);font-size:10px;letter-spacing:.02em;text-transform:lowercase;
-      padding:1px 7px;border-radius:999px;border:1px solid var(--edge2);color:var(--dim)}
+    .op{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:10px;letter-spacing:.02em;text-transform:lowercase;
+      padding:1px 7px;border-radius:999px;border:1px solid var(--edge2);color:var(--dim);line-height:1.5}
     .op.r-restore{color:var(--sky);border-color:var(--sky-bg)}
     .op.r-adopt{color:var(--moss);border-color:var(--moss-bg)}
     .op.r-commit{color:var(--ink);border-color:var(--edge2)}
@@ -558,7 +558,11 @@ UI_HTML = r"""<!doctype html>
     .dhead{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;min-height:76px;padding:14px 20px;flex:0 0 auto;
       border-bottom:1px solid var(--edge);background:var(--bg)}
     .dh-l{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 280px}
-    .dh-eyebrow{font-family:var(--mono);font-size:11px;color:var(--faint)}
+    .dh-eyebrow{display:flex;align-items:center;gap:12px;min-height:16px;font-family:var(--mono);font-size:11px;color:var(--faint)}
+    .qnav{display:inline-flex;align-items:center;gap:1px;color:var(--amber)}
+    .qnav>span{margin-right:5px}
+    .qnav .btn.icon{width:24px;height:24px;color:var(--dim)}
+    .impact .ih .i{color:var(--dim)}
     .dh-eyebrow:empty,.dh-title:empty{display:none}
     .dh-title{display:flex;align-items:center;gap:10px;min-width:0;font-family:var(--mono);font-size:17px;font-weight:600;letter-spacing:-.02em;color:var(--ink)}
     .dh-title{flex-wrap:wrap;row-gap:4px}
@@ -569,14 +573,28 @@ UI_HTML = r"""<!doctype html>
     .dhead .t b{color:var(--ink);font-family:var(--mono)}
     .dhead .sp{flex:1}
     #dActs{display:flex;align-items:center;gap:8px;min-width:0}
-    .btn{border:1px solid var(--edge2);border-radius:999px;padding:6px 15px;font-size:12.5px;cursor:pointer;
-      background:var(--panel);color:var(--ink);font-weight:500;white-space:nowrap;transition:background-color .12s,border-color .12s,transform .12s}
+    /* buttons, icons and key hints: styled after coss ui (small fixed heights, 1px edge, soft
+       inset), rebuilt in plain CSS. No dependency. */
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;border:1px solid var(--edge2);border-radius:999px;padding:0 13px;font-size:12.5px;cursor:pointer;
+      background:var(--panel);color:var(--ink);font-weight:500;white-space:nowrap;box-shadow:0 1px 0 rgba(28,20,16,.03);transition:background-color .14s,border-color .14s,color .14s,transform .1s}
     .btn:hover:not(:disabled){border-color:var(--hover)}
-    .btn:active:not(:disabled){transform:translateY(1px)}
+    .btn:active:not(:disabled){transform:scale(.97)}
     .btn.go{background:var(--blue);border-color:var(--blue);color:var(--on-accent);font-weight:600}
     .btn.go:hover:not(:disabled){background:var(--blue2);border-color:var(--blue2)}
     .btn.warn{color:var(--amber);border-color:var(--amber-bg)}
+    .btn.danger{color:var(--red);border-color:var(--red-bg)}
+    .btn.danger:hover:not(:disabled){border-color:var(--red);background:var(--red-bg)}
+    .btn.solid-danger{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+    .btn.quiet{background:transparent;border-color:transparent;box-shadow:none;color:var(--dim)}
+    .btn.quiet:hover:not(:disabled){color:var(--ink);background:var(--panel2);border-color:transparent}
+    .btn.icon{width:30px;padding:0}
     .btn:disabled{opacity:.45;cursor:default}
+    .btn .i{width:14px;height:14px}
+    .btn .kbd{height:16px;min-width:16px;font-size:10px;margin-right:-4px}
+    .btn.go .kbd{color:var(--on-accent);background:rgba(255,255,255,.22);box-shadow:none}
+    .i{width:15px;height:15px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .kbd{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:5px;font-family:var(--mono);font-size:10.5px;font-weight:500;line-height:1;
+      color:var(--faint);background:var(--panel);box-shadow:inset 0 0 0 1px var(--edge2),0 1px 0 var(--edge2)}
     /* padding lives on .paper as margin (not on the scroll box) so the sticky field header
        pins flush to the visible top edge — sticky top:0 references the scroll content box. */
     .paperwrap{flex:1;min-height:0;min-width:0;overflow:auto;background:var(--bg);padding:18px}
@@ -687,34 +705,100 @@ UI_HTML = r"""<!doctype html>
     .spinner{display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px;
       border:2px solid var(--edge2);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
     @keyframes spin{to{transform:rotate(360deg)}}
-    .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(8px);background:var(--panel);
-      border:1px solid var(--edge);border-radius:999px;padding:10px 18px;font-size:13px;z-index:60;
-      box-shadow:var(--shadow);opacity:0;transition:all .18s;pointer-events:none;display:flex;align-items:center;gap:9px}
-    .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-    .toast.err{border-color:var(--paper-del-ink)}
-    .toast .ok{color:var(--moss)} .toast .bad{color:var(--paper-del-ink)}
+    .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(10px) scale(.98);background:var(--panel);
+      border:0;border-radius:12px;padding:10px 14px 10px 12px;font-size:13px;z-index:60;max-width:min(520px,calc(100vw - 32px));
+      box-shadow:var(--card),var(--shadow);opacity:0;transition:opacity .18s ease,transform .22s cubic-bezier(.2,.8,.2,1);pointer-events:none;display:flex;align-items:center;gap:9px}
+    .toast.show{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}
+    .toast .ok,.toast .bad{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;flex:0 0 auto}
+    .toast .ok{color:var(--moss);background:var(--moss-bg)} .toast .bad{color:var(--red);background:var(--red-bg)}
+    .toast .i{width:12px;height:12px;stroke-width:2.4}
+
+    /* ---- Plotter drawings: blueprint line work after Plotter's visual grammar
+       (github.com/pasqualevitiello/plotter, MIT). Primary outlines, quieter secondary
+       lines, dashed absent/proposed outlines, one hatched region, mono callouts. Drawn
+       here by hand for cfgit's own ideas; currentColor so both themes work. ---- */
+    .plot{display:block;color:var(--ink);overflow:visible}
+    .plot .p{fill:none;stroke:currentColor;stroke-width:1.25;stroke-linejoin:round;stroke-linecap:round}
+    .plot .s{fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;opacity:.42}
+    .plot .g{fill:none;stroke:currentColor;stroke-width:.75;opacity:.32;stroke-dasharray:2 3}
+    .plot .d{fill:none;stroke:currentColor;stroke-width:1;stroke-dasharray:4 3;opacity:.62}
+    .plot .h{fill:url(#plot-hatch);stroke:none}
+    .plot .hl{fill:var(--accent);opacity:.13;stroke:none}
+    .plot .ar{fill:none;stroke:var(--accent);stroke-width:1.1;stroke-dasharray:3 3;stroke-linecap:round}
+    .plot .ah{fill:none;stroke:var(--accent);stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}
+    .plot text{font-family:var(--mono);font-size:8.5px;fill:currentColor;opacity:.62;letter-spacing:.01em}
+    .plot text.acc{fill:var(--accent);opacity:1}
+    .plot.draw .p{stroke-dasharray:1;stroke-dashoffset:1;animation:plotdraw .9s cubic-bezier(.6,0,.2,1) forwards}
+    .plot.draw .s,.plot.draw .d,.plot.draw .g,.plot.draw text,.plot.draw .h,.plot.draw .hl,.plot.draw .ar,.plot.draw .ah{animation:plotfade .5s ease .55s both}
+    @keyframes plotdraw{to{stroke-dashoffset:0}}
+    @keyframes plotfade{from{opacity:0}}
+    /* the drift drawing: one row slid out of the record (live), sliding back on hover (adopt) */
+    .plot .slid{transition:transform .5s cubic-bezier(.65,0,.35,1)}
+    .ib-hero:hover .plot .slid,.ib-hero:focus-within .plot .slid{transform:translateX(-58px)}
+
+    /* empty state: drawing, title, one line, one action (after coss ui's Empty) */
+    .empty-st{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:40px 22px 44px;color:var(--dim)}
+    .empty-st .plot{width:220px;height:auto;margin-bottom:10px}
+    .empty-st h4{margin:0;font-family:var(--disp);font-size:16px;font-weight:600;letter-spacing:-.02em;color:var(--ink)}
+    .empty-st p{margin:0;max-width:44ch;font-size:13px;line-height:1.55}
+    .empty-st .acts{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+
+    /* view entrance: only on navigation, never on auto-refresh */
+    .rise{animation:rise .24s cubic-bezier(.2,.8,.2,1) both}
+    .rise-k>*{animation:rise .26s cubic-bezier(.2,.8,.2,1) both}
+    .rise-k>*:nth-child(2){animation-delay:.04s} .rise-k>*:nth-child(3){animation-delay:.08s} .rise-k>*:nth-child(4){animation-delay:.12s}
+    .rise-k>*:nth-child(5){animation-delay:.16s} .rise-k>*:nth-child(6){animation-delay:.2s} .rise-k>*:nth-child(n+7){animation-delay:.24s}
+    @keyframes rise{from{opacity:0;transform:translateY(8px)}}
+    .tip{position:relative}
+    .tip[data-tip]:hover::after,.tip[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%);z-index:90;
+      padding:5px 8px;border-radius:7px;background:var(--ink);color:var(--bg);font:500 11.5px/1.3 var(--body);white-space:nowrap;pointer-events:none;animation:plotfade .12s ease both}
 
     /* self-teaching remedy card: shown when an action result carries `next` */
-    .remedy{position:fixed;bottom:20px;right:20px;max-width:440px;background:var(--panel);
-      border:1px solid var(--amber);border-radius:14px;padding:14px 16px;font-size:12.5px;z-index:61;
-      box-shadow:var(--shadow);opacity:0;transform:translateY(8px);transition:all .18s;pointer-events:none}
+    .remedy{position:fixed;bottom:20px;right:20px;width:min(440px,calc(100vw - 40px));background:var(--panel);
+      border:0;border-radius:14px;padding:14px 16px 12px;font-size:12.5px;z-index:61;
+      box-shadow:var(--card),var(--shadow);opacity:0;transform:translateY(10px);transition:opacity .18s ease,transform .22s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+    .remedy::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:2px;border-radius:2px;background:var(--amber)}
     .remedy.show{opacity:1;transform:translateY(0);pointer-events:auto}
-    .remedy .rw{color:var(--ink);margin-bottom:5px}
-    .remedy .rr{color:var(--faint);margin-bottom:8px}
-    .remedy .rc{display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--edge2);
-      border-radius:6px;padding:4px 8px;margin:4px 0;font-family:var(--mono);font-size:11.5px}
+    .remedy .rh{display:flex;align-items:center;gap:7px;margin-bottom:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber)}
+    .remedy .rw{color:var(--ink);margin-bottom:4px;font-weight:500}
+    .remedy .rr{color:var(--dim);margin-bottom:8px;line-height:1.5}
+    .remedy .rd{color:var(--faint);margin-top:6px;font-size:11.5px}
+    .remedy .rc{display:flex;align-items:center;gap:6px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--edge);
+      border-radius:8px;padding:5px 6px 5px 10px;margin:4px 0;font-family:var(--mono);font-size:11.5px}
     .remedy .rc code{flex:1;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .remedy .rc .cp{cursor:pointer;color:var(--accent);flex:0 0 auto;border:none;background:none;font-size:11px}
-    .remedy .rc .cp:hover{color:var(--ink)}
-    .remedy .rx{position:absolute;top:8px;right:10px;cursor:pointer;color:var(--faint);border:none;background:none}
-    .remedy .rx:hover{color:var(--ink)}
+    .remedy .rc .cp{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;cursor:pointer;color:var(--dim);flex:0 0 auto;border:none;background:none}
+    .remedy .rc .cp:hover{color:var(--ink);background:var(--panel2)}
+    .remedy .rc .cp .i{width:13px;height:13px}
+    .remedy .rx{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:26px;height:26px;border-radius:7px;cursor:pointer;color:var(--faint);border:none;background:none}
+    .remedy .rx:hover{color:var(--ink);background:var(--panel2)}
+    .remedy .rx .i{width:14px;height:14px}
 
     .mbg{position:fixed;inset:0;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;
       align-items:center;justify-content:center;z-index:50}
-    .mbg.show{display:flex}
-    .modal{background:var(--panel);border:0;border-radius:18px;width:min(620px,92vw);
+    .mbg.show{display:flex;animation:plotfade .16s ease both}
+    .modal{background:var(--panel);border:0;border-radius:18px;width:min(560px,92vw);
       box-shadow:var(--card),var(--shadow);overflow:visible}
-    .modal h3{margin:0;padding:18px 20px 14px;font-family:var(--disp);font-weight:600;font-size:17px;letter-spacing:-.02em;border-bottom:1px solid var(--edge)}
+    .mbg.show .modal{animation:pop .2s cubic-bezier(.2,.8,.2,1) both}
+    @keyframes pop{from{opacity:0;transform:translateY(6px) scale(.98)}}
+    .modal.wide{width:min(760px,94vw)}
+    .modal h3{display:flex;align-items:center;gap:10px;margin:0;padding:16px 16px 14px 20px;font-family:var(--disp);font-weight:600;font-size:16.5px;letter-spacing:-.02em;border-bottom:1px solid var(--edge)}
+    .modal h3 .mi{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--panel2);box-shadow:inset 0 0 0 1px var(--edge);color:var(--ink);flex:0 0 auto}
+    .modal h3 .mi.danger{color:var(--red);background:var(--red-bg);box-shadow:none}
+    .modal h3 .mi.acc{color:var(--accent);background:var(--accent-soft);box-shadow:none}
+    .modal h3 .mt{flex:1;min-width:0;overflow-wrap:anywhere}
+    .modal .mx{margin-left:auto}
+    .modal .f .sp{flex:1}
+    .modal .f .hint{font-size:11.5px;color:var(--faint);display:flex;align-items:center;gap:5px;margin-right:auto}
+    .mimpact{display:flex;flex-direction:column;gap:6px;padding:11px 13px;border-radius:12px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--edge);font-size:12.5px;color:var(--dim);line-height:1.5}
+    .mimpact .mh{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}
+    .mimpact .mh .risk{margin-left:auto}
+    .mimpact .sum{color:var(--ink)}
+    .mlist{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto;font-family:var(--mono);font-size:12px}
+    .mlist span{display:flex;align-items:center;gap:7px;color:var(--ink)}
+    .mlist span em{font-style:normal;color:var(--faint);margin-left:auto}
+    .mfield{display:flex;flex-direction:column;gap:6px}
+    .mfield .hintline{font-size:11.5px;color:var(--faint)}
+    .mfield .err{font-size:11.5px;color:var(--red)}
     .modal .b{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
     .modal .desc{color:var(--dim);font-size:13px;line-height:1.55}
     .modal .desc b{color:var(--ink);font-family:var(--mono);font-size:12.5px}
@@ -809,35 +893,39 @@ UI_HTML = r"""<!doctype html>
 
     /* ---- inbox ---- */
     .inbox{max-width:1120px;margin:0 auto;padding:26px 26px 60px;display:flex;flex-direction:column;gap:18px}
-    .ib-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
-    .ib-hero h2{margin:0;font-family:var(--disp);font-size:20px;font-weight:600;letter-spacing:-.025em;color:var(--ink)}
-    .ib-hero p{margin:5px 0 0;max-width:62ch;font-size:13.5px;line-height:1.55;color:var(--dim)}
-    .ib-ok{display:flex;align-items:center;gap:12px;padding:18px 20px;border-radius:16px;background:var(--panel);box-shadow:var(--card)}
-    .ib-ok .dot{width:9px;height:9px;border-radius:50%;background:var(--moss);box-shadow:0 0 0 4px var(--moss-bg);flex:0 0 auto}
-    .ib-ok b{font-weight:600}
-    .ib-ok span{color:var(--dim)}
-    .dcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:14px}
-    .dcard{display:flex;flex-direction:column;min-width:0;background:var(--panel);border-radius:16px;box-shadow:var(--card);overflow:hidden;cursor:pointer;transition:transform .14s ease,box-shadow .14s ease}
-    .dcard:hover{transform:translateY(-1px)}
+    .ib-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px;padding:22px 26px;border-radius:18px;background:var(--panel);box-shadow:var(--card)}
+    .ib-hero .eyebrow{color:var(--amber);margin-bottom:6px}
+    .ib-hero h2{margin:0;font-family:var(--disp);font-size:22px;font-weight:600;letter-spacing:-.03em;color:var(--ink);line-height:1.15}
+    .ib-hero p{margin:7px 0 0;max-width:58ch;font-size:13.5px;line-height:1.55;color:var(--dim)}
+    .ib-acts{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
+    .ib-k{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--faint)}
+    .ib-k .kbd:last-of-type{margin-right:4px}
+    .ib-art .plot{width:260px;height:auto}
+    .ib-clear{border-radius:18px;background:var(--panel);box-shadow:var(--card)}
+    .dcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px}
+    .dcard{display:flex;flex-direction:column;min-width:0;background:var(--panel);border-radius:16px;box-shadow:var(--card);overflow:hidden;cursor:pointer;transition:transform .16s ease,box-shadow .16s ease}
+    .dcard:hover{transform:translateY(-2px)}
     .dcard:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     .dc-h{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--edge);min-width:0}
     .dc-id{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
     .dc-id .c{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
     .dc-id b{font-family:var(--mono);font-size:13.5px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .dc-h .st{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
-    .dc-chip{flex:0 0 auto;font-family:var(--mono);font-size:10.5px;padding:2px 9px;border-radius:999px;color:var(--amber);background:var(--amber-bg)}
+    .dc-ref{display:inline-flex;align-items:center;gap:3px;flex:0 0 auto;font-family:var(--mono);font-size:11px;color:var(--faint)}
+    .dc-ref .i{width:11px;height:11px}
     .dc-rows{display:flex;flex-direction:column;font-family:var(--mono);font-size:12px;min-height:84px}
-    .dc-row{display:grid;grid-template-columns:minmax(110px,34%) minmax(0,1fr);border-bottom:1px solid var(--edge)}
+    .dc-row{display:grid;grid-template-columns:minmax(120px,34%) minmax(0,1fr);border-bottom:1px solid var(--edge)}
     .dc-row:last-child{border-bottom:0}
-    .dc-f{padding:8px 12px 8px 16px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center}
+    .dc-f{padding:8px 12px 8px 16px;color:var(--dim);overflow-wrap:break-word;align-self:center;line-height:1.35}
     .dc-v{display:flex;flex-direction:column;min-width:0}
-    .dc-v span{padding:4px 14px 4px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .dc-v span{display:flex;gap:8px;padding:4px 14px 4px 12px;line-height:1.45;min-width:0}
+    .dc-v i{font-style:normal;opacity:.6;flex:0 0 auto}
+    .dc-v em{font-style:normal;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
     .dc-v .a{background:var(--paper-del);color:var(--paper-del-ink)}
     .dc-v .b{background:var(--paper-add);color:var(--paper-add-ink)}
-    .dc-v .a::before{content:"\2212  ";opacity:.6}
-    .dc-v .b::before{content:"+  ";opacity:.6}
+    .dc-v .none{font-style:italic;opacity:.75}
     .dc-more{padding:7px 16px;font-size:11.5px;color:var(--faint);font-family:var(--mono)}
-    .dc-f2{display:flex;align-items:center;gap:8px;padding:11px 12px 11px 16px;border-top:1px solid var(--edge);margin-top:auto}
+    .dc-f2{display:flex;align-items:center;gap:6px;padding:10px 10px 10px 16px;border-top:1px solid var(--edge);margin-top:auto}
     .dc-f2 .m{flex:1;min-width:0;font-family:var(--mono);font-size:11px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .skel{height:12px;margin:10px 16px;border-radius:6px;background:linear-gradient(90deg,var(--panel2),var(--raise),var(--panel2));background-size:200% 100%;animation:sk 1.2s linear infinite}
     @keyframes sk{to{background-position:-200% 0}}
@@ -845,10 +933,11 @@ UI_HTML = r"""<!doctype html>
     .ib-sec h3{margin:0;font-family:var(--disp);font-size:16px;font-weight:600;letter-spacing:-.02em}
     .ib-sec .ct{font-family:var(--mono);font-size:11px;color:var(--faint)}
     .feed{display:flex;flex-direction:column;background:var(--panel);border-radius:16px;box-shadow:var(--card);overflow:hidden}
-    .fd{display:grid;grid-template-columns:76px minmax(150px,1fr) minmax(0,1.6fr) auto;align-items:center;gap:14px;width:100%;padding:11px 16px;border:0;border-bottom:1px solid var(--edge);background:transparent;color:inherit;text-align:left;cursor:pointer}
+    .fd{display:grid;grid-template-columns:86px minmax(150px,1fr) minmax(0,1.6fr) auto;align-items:center;gap:14px;width:100%;padding:11px 16px;border:0;border-bottom:1px solid var(--edge);background:transparent;color:inherit;text-align:left;cursor:pointer}
     .fd:last-child{border-bottom:0}
     .fd:hover{background:var(--panel2)}
-    .fd .op{justify-self:start}
+    .fd .op{justify-self:start;display:inline-flex;align-items:center;gap:4px}
+    .op .i{width:11px;height:11px;stroke-width:2}
     .fd-id{display:flex;flex-direction:column;min-width:0}
     .fd-id b{font-family:var(--mono);font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .fd-id span{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
@@ -883,6 +972,10 @@ UI_HTML = r"""<!doctype html>
       .paper{font-size:12px}
       .impact .row .k{min-width:72px}
       .inbox{padding:16px 14px 40px}
+      .ib-hero{grid-template-columns:minmax(0,1fr);padding:18px}
+      .ib-art{display:none}
+      .dcards{grid-template-columns:minmax(0,1fr)}
+      .dc-f2{flex-wrap:wrap}
       .fd{grid-template-columns:64px minmax(0,1fr);gap:4px 10px}
       .fd-msg,.fd-meta{grid-column:2;text-align:left}
     }
@@ -912,6 +1005,40 @@ UI_HTML = r"""<!doctype html>
   </style>
 </head>
 <body>
+  <!-- Lucide icons (ISC) as one sprite, plus the Plotter hatch field. Sized 0 rather than
+       display:none so the hatch pattern still paints where it is used. -->
+  <svg width="0" height="0" style="position:absolute;color:var(--ink)" aria-hidden="true">
+    <defs><pattern id="plot-hatch" width="4.5" height="4.5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4.5" stroke="currentColor" stroke-width=".8" opacity=".38"/></pattern></defs>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+    <symbol id="i-pr" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></symbol>
+    <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></symbol>
+    <symbol id="i-restore" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></symbol>
+    <symbol id="i-shield-x" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m14.5 9.5-5 5"/><path d="m9.5 9.5 5 5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-commit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+  </svg>
   <div class="app activity-mode">
     <aside class="side" aria-label="cfgit">
       <div class="side-brand">
@@ -997,18 +1124,74 @@ const mdi=v=>esc(v)
   .replace(/(^|[^*])\*([^*\n]+)\*/g,"$1<em>$2</em>")
   .replace(/`([^`]+)`/g,'<code>$1</code>');
 const fmt=v=>typeof v==="object"?JSON.stringify(v):String(v);
+// icons from the sprite, keyboard hints, and the verb -> icon mapping the product page uses
+const ic=n=>`<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const kbd=k=>`<span class="kbd">${esc(k)}</span>`;
+const OP_IC={commit:"commit",adopt:"merge",restore:"restore",import:"import",delete:"trash",merge:"pr"};
+// "3h ago" for scanning, the exact time stays in the title
+function ago(iso){if(!iso)return "";const t=Date.parse(iso.endsWith("Z")||/[+-]\d\d:?\d\d$/.test(iso)?iso:iso+"Z");if(isNaN(t))return "";
+  const s=Math.max(0,(Date.now()-t)/1000);if(s<60)return "just now";const m=s/60;if(m<60)return Math.floor(m)+"m ago";
+  const h=m/60;if(h<24)return Math.floor(h)+"h ago";const d=h/24;if(d<30)return Math.floor(d)+"d ago";return iso.slice(0,10);}
+const when=iso=>(iso||"").replace("T"," ").slice(0,16);
+// Plotter-grammar drawings (see the CSS note). Each one is about a cfgit idea, not a sign for it.
+const PLOT={
+  drift:`<svg class="plot draw" viewBox="0 0 260 150" width="260" height="150" aria-hidden="true">
+    <text x="30" y="14">recorded @HEAD</text>
+    <rect class="p" pathLength="1" x="30" y="22" width="120" height="104" rx="7"/>
+    <line class="s" x1="30" y1="44" x2="150" y2="44"/><line class="s" x1="42" y1="33" x2="92" y2="33"/>
+    <line class="s" x1="42" y1="58" x2="128" y2="58"/>
+    <rect class="d" x="36" y="68" width="108" height="16" rx="3"/>
+    <line class="s" x1="42" y1="96" x2="120" y2="96"/><line class="s" x1="42" y1="112" x2="104" y2="112"/>
+    <g class="slid"><rect class="hl" x="94" y="68" width="108" height="16" rx="3"/><rect class="h" x="94" y="68" width="108" height="16" rx="3"/>
+      <rect class="p" pathLength="1" x="94" y="68" width="108" height="16" rx="3"/></g>
+    <path class="g" d="M202 68 L214 52 L240 52"/><text x="214" y="48">live</text>
+    <path class="ar" d="M186 92 C 170 108, 124 108, 104 92"/><path class="ah" d="M110 91 L104 92 L106 98"/>
+    <text class="acc" x="156" y="112">adopt</text>
+  </svg>`,
+  aligned:`<svg class="plot draw" viewBox="0 0 260 150" width="260" height="150" aria-hidden="true">
+    <rect class="p" pathLength="1" x="60" y="16" width="120" height="98" rx="7"/>
+    <line class="s" x1="60" y1="38" x2="180" y2="38"/><line class="s" x1="72" y1="27" x2="120" y2="27"/>
+    <line class="s" x1="72" y1="52" x2="160" y2="52"/><line class="s" x1="72" y1="68" x2="150" y2="68"/>
+    <line class="s" x1="72" y1="84" x2="164" y2="84"/><line class="s" x1="72" y1="100" x2="132" y2="100"/>
+    <path class="g" d="M180 30 L196 22 L232 22"/><text x="196" y="18">recorded</text>
+    <path class="g" d="M180 100 L196 108 L232 108"/><text x="196" y="120">live</text>
+    <line class="g" x1="60" y1="118" x2="60" y2="138"/><line class="g" x1="180" y1="118" x2="180" y2="138"/>
+    <line class="s" x1="60" y1="132" x2="180" y2="132"/><path class="s" d="M64 129 L60 132 L64 135 M176 129 L180 132 L176 135"/>
+    <text x="104" y="146">drift = 0</text>
+  </svg>`,
+  branch:`<svg class="plot draw" viewBox="0 0 260 130" width="260" height="130" aria-hidden="true">
+    <line class="p" pathLength="1" x1="16" y1="92" x2="244" y2="92"/>
+    <path class="d" d="M70 92 C 92 92, 96 46, 122 46 L 166 46 C 192 46, 196 92, 214 92"/>
+    <path class="ah" d="M208 88 L214 92 L208 97" style="stroke:currentColor;opacity:.62"/>
+    <rect class="hl" x="122" y="38" width="44" height="16" rx="3"/><rect class="h" x="122" y="38" width="44" height="16" rx="3"/>
+    <circle class="p" pathLength="1" cx="70" cy="92" r="4.5" style="fill:var(--bg)"/><circle class="p" pathLength="1" cx="214" cy="92" r="4.5" style="fill:var(--bg)"/>
+    <circle class="s" cx="142" cy="92" r="3" style="fill:var(--bg);opacity:1;stroke-opacity:.42"/>
+    <text x="16" y="112">main</text><text x="112" y="30">proposed draft</text>
+  </svg>`,
+  pick:`<svg class="plot draw" viewBox="0 0 260 150" width="260" height="150" aria-hidden="true">
+    <rect class="s" x="86" y="18" width="112" height="78" rx="7"/><rect class="s" x="76" y="28" width="112" height="78" rx="7" style="fill:var(--bg)"/>
+    <rect class="p" pathLength="1" x="66" y="38" width="112" height="84" rx="7" style="fill:var(--bg)"/>
+    <rect class="h" x="67" y="39" width="110" height="18"/><line class="s" x1="66" y1="57" x2="178" y2="57"/>
+    <line class="s" x1="78" y1="72" x2="150" y2="72"/><line class="s" x1="78" y1="88" x2="160" y2="88"/><line class="s" x1="78" y1="104" x2="136" y2="104"/>
+    <path class="g" d="M178 48 L198 36 L236 36"/><text x="200" y="31">record</text>
+    <path class="g" d="M66 122 L52 136 L20 136"/><text x="18" y="146">versions</text>
+  </svg>`
+};
+// let dotted/underscored field paths break at their joints instead of mid-word
+const wbr=v=>esc(v).replace(/([._\/])/g,"$1<wbr>");
+function emptyState(plot,title,line,acts){return `<div class="empty-st rise">${PLOT[plot]||""}<h4>${esc(title)}</h4><p>${line}</p>${acts?`<div class="acts">${acts}</div>`:""}</div>`;}
 const dcls=s=>s==="clean"?"clean":s==="new"?"new":s==="deleted"?"deleted":"drift";
 const isDrift=s=>s!=="clean"&&s!=="new"&&s!=="deleted";
 
 function env(){return{env:$("env").value||"dev",branch:$("branch").value||"main",config_file:$("configFile").value||null};}
 function qs(){const p=new URLSearchParams(),e=env();if(e.env)p.set("env",e.env);if(e.config_file)p.set("config_file",e.config_file);return p.toString();}
 async function api(action,data){const r=await fetch("/api/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,...env(),...data})});return r.json();}
-function toast(msg,bad){const t=$("toast");t.innerHTML=`<span class="${bad?"bad":"ok"}">${bad?"✕":"✓"}</span>${esc(msg)}`;t.className="toast show"+(bad?" err":"");clearTimeout(t._t);t._t=setTimeout(()=>t.className="toast",2400);}
+function toast(msg,bad){const t=$("toast");t.innerHTML=`<span class="${bad?"bad":"ok"}">${ic(bad?"x":"check")}</span><span>${esc(msg)}</span>`;t.className="toast show"+(bad?" err":"");clearTimeout(t._t);t._t=setTimeout(()=>t.className="toast",bad?4200:2600);}
 function showRemedy(nx){const r=$("remedy");if(!nx){r.className="remedy";return;}
-  const cmds=(nx.commands||[]).map(c=>`<div class="rc"><code title="${esc(c)}">${esc(c)}</code><button class="cp" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.previousElementSibling.textContent);this.textContent='copied'">copy</button></div>`).join("");
-  r.innerHTML=`<button class="rx" onclick="$('remedy').className='remedy'">✕</button>`+
-    `<div class="rw">${esc(nx.why||"")}</div><div class="rr">→ ${esc(nx.remedy||"")}</div>${cmds}`+
-    (nx.docs?`<div class="rr" style="margin-top:6px">Docs: ${esc(nx.docs)}</div>`:"");
+  const cmds=(nx.commands||[]).map(c=>`<div class="rc"><code title="${esc(c)}">${esc(c)}</code><button class="cp tip" data-tip="Copy" aria-label="Copy command" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.previousElementSibling.textContent);this.innerHTML=ic('check')">${ic("copy")}</button></div>`).join("");
+  r.innerHTML=`<button class="rx" aria-label="Dismiss" onclick="$('remedy').className='remedy'">${ic("x")}</button>`+
+    `<div class="rh">${ic("shield-x")}<span>What to do next</span></div><div class="rw">${esc(nx.why||"")}</div><div class="rr">${esc(nx.remedy||"")}</div>${cmds}`+
+    (nx.docs?`<div class="rd">Docs: ${esc(nx.docs)}</div>`:"");
   r.className="remedy show";}
 function initials(s){s=String(s||"");const at=s.indexOf("@");const h=at>0?s.slice(0,at):s;return (h.replace(/[^a-zA-Z0-9]/g,"").slice(0,2)||"··").toLowerCase();}
 
@@ -1195,9 +1378,16 @@ function stateChip(rec){if(!rec)return "";
   return `<span class="tag ${st==="clean"?"":dcls(rec.state)}"${style}>${st==="drift"?"changed outside cfgit":st}</span>`;}
 function setRecHead(rec,key){
   const e=$("recEyebrow"),t=$("recTitle");if(!e||!t)return;
-  if(!rec&&!key){e.textContent="";t.innerHTML="";return;}
-  e.textContent=rec?rec.collection:(key||"").split(":")[0];
-  t.innerHTML=`<b>${esc(rec?rec.record_id:(key||"").split(":").slice(1).join(":"))}</b>${stateChip(rec)}`;}
+  if(!rec&&!key){e.innerHTML="";t.innerHTML="";return;}
+  const k=key||(rec?rec.collection+":"+rec.record_id:"");
+  const q=driftKeys(),i=q.indexOf(k);
+  const nav=(rec&&isDrift(rec.state)&&q.length>1&&i>=0)?`<span class="qnav"><span>drift ${i+1} of ${q.length}</span>
+    <button class="btn quiet icon tip" data-tip="Previous (k)" id="qPrev" aria-label="Previous drifted record">${ic("up")}</button><button class="btn quiet icon tip" data-tip="Next (j)" id="qNext" aria-label="Next drifted record">${ic("down")}</button></span>`:"";
+  e.innerHTML=`<span>${esc(rec?rec.collection:k.split(":")[0])}</span>${nav}`;
+  t.innerHTML=`<b>${esc(rec?rec.record_id:k.split(":").slice(1).join(":"))}</b>${stateChip(rec)}`;
+  const pv=$("qPrev"),nx=$("qNext");if(pv)pv.onclick=()=>stepDrift(-1);if(nx)nx.onclick=()=>stepDrift(1);}
+function stepDrift(d){const q=driftKeys();if(!q.length)return;const i=q.indexOf(S.sel);
+  const n=i<0?0:(i+d+q.length)%q.length;if(q[n]&&q[n]!==S.sel)selectRecord(q[n]);}
 function renderFilters(){const c=counts();
   const d=[["all","All",c.all],["drift","Changed",c.drift],["clean","Unchanged",c.clean],["new","New",c.new]];
   $("filters").innerHTML=d.map(([k,l,n])=>`<button class="fchip ${S.filter===k?"on":""}" data-f="${k}">${l}<span class="n">${n}</span></button>`).join("");
@@ -1253,49 +1443,62 @@ function renderTree(){
   });
 }
 
-function renderRecentHistory(){
-  setNav("navHistoryTab");
+const driftKeys=()=>S.records.filter(r=>isDrift(r.state)).map(r=>r.collection+":"+r.record_id);
+// fromRefresh: auto-refresh calls this every 15s; when nothing changed, leave the screen alone
+// so cards don't flash and entrance motion never replays.
+function renderRecentHistory(fromRefresh){
   const drift=S.records.filter(r=>isDrift(r.state));
   const recent=S.recent||[];
+  const sig=drift.map(r=>r.collection+":"+r.record_id+"@"+r.head_seq).join("|")+"#"+recent.map(e=>e.oid).slice(0,50).join(",");
+  const wasOn=inActivityMode();
+  setNav("navHistoryTab");
+  if(fromRefresh&&wasOn&&S.inboxSig===sig&&$("inbox").querySelector(".inbox"))return;
+  const anim=!(fromRefresh&&wasOn);
+  S.inboxSig=sig;
   $("histCt").textContent=recent.length?`${recent.length} recent`:"";
   let h=`<div class="inbox">`;
   if(drift.length){
-    h+=`<div class="ib-hero"><div><h2>${drift.length} record${drift.length===1?"":"s"} changed outside cfgit</h2>
-      <p>Someone edited ${drift.length===1?"this":"these"} straight in the database. Review the diff, then adopt the edit as a version or restore what cfgit recorded.</p></div>
-      <span class="tag drift">${drift.length} live drift</span></div><div class="dcards">`;
+    h+=`<section class="ib-hero ${anim?"rise":""}"><div class="ib-copy"><div class="eyebrow">live drift</div>
+        <h2>${drift.length} record${drift.length===1?"":"s"} changed outside cfgit</h2>
+        <p>Someone edited ${drift.length===1?"this":"these"} straight in the database. Review each diff, then adopt the edit as a version or discard it and restore what cfgit recorded.</p>
+        <div class="ib-acts"><button class="btn go" id="ibStart">${ic("eye")}Review ${drift.length===1?"it":"one by one"}</button><span class="ib-k">${kbd("j")}${kbd("k")} next and previous while reviewing</span></div></div>
+      <div class="ib-art">${anim?PLOT.drift:PLOT.drift.replace("plot draw","plot")}</div></section>
+      <div class="dcards ${anim?"rise-k":""}">`;
     drift.forEach((r,i)=>{const key=r.collection+":"+r.record_id;
-      h+=`<article class="dcard" tabindex="0" data-k="${esc(key)}">
-        <header class="dc-h"><span class="st drift"></span><div class="dc-id"><span class="c">${esc(r.collection)}</span><b>${esc(r.record_id)}</b></div><span class="dc-chip">changed_outside_cfgit</span></header>
+      h+=`<article class="dcard" tabindex="0" data-k="${esc(key)}" aria-label="${esc(key)}, changed outside cfgit">
+        <header class="dc-h"><span class="st drift"></span><div class="dc-id"><span class="c">${esc(r.collection)}</span><b title="${esc(r.record_id)}">${esc(r.record_id)}</b></div><span class="dc-ref">${esc(headRef(r))} ${ic("right")} live</span></header>
         <div class="dc-rows" id="dcr${i}"><div class="skel" style="width:70%"></div><div class="skel" style="width:55%"></div><div class="skel" style="width:62%"></div></div>
-        <footer class="dc-f2"><span class="m" id="dcm${i}">live differs from @${esc(r.head_seq??"HEAD")}</span>
-          <button class="btn" data-review="${esc(key)}">Review diff</button><button class="btn go" data-adopt="${esc(key)}">Adopt</button></footer>
+        <footer class="dc-f2"><span class="m" id="dcm${i}"></span>
+          <button class="btn quiet tip" data-tip="Restore ${esc(headRef(r))} over the live edit" data-discard="${esc(key)}">${ic("restore")}Discard</button>
+          <button class="btn" data-adopt="${esc(key)}">${ic("merge")}Adopt</button>
+          <button class="btn go" data-review="${esc(key)}">Review${ic("right")}</button></footer>
       </article>`;});
     h+=`</div>`;
   } else {
-    h+=`<div class="ib-ok"><span class="dot"></span><div><b>No drift.</b> <span>Every tracked record matches what cfgit last recorded.</span></div></div>`;
+    h+=`<section class="ib-clear">${emptyState("aligned","Everything matches","No drift. Every tracked record matches what cfgit last recorded.","")}</section>`;
   }
   h+=`<div class="ib-sec"><h3>Recent activity</h3><span class="ct">${recent.length?recent.length+" recent across all configured records":""}</span></div>`;
   if(recent.length){
-    h+=`<div class="feed">`+recent.map(e=>{const key=e.collection+":"+e.record_id;
-      const when=(e.recorded_at||"").replace("T"," ").slice(0,16);const op=e.op||"commit";
-      return `<button class="fd" data-k="${esc(key)}"><span class="op r-${op}">${esc(op)}</span>
+    h+=`<div class="feed">`+recent.map(e=>{const key=e.collection+":"+e.record_id;const op=e.op||"commit";
+      return `<button class="fd" data-k="${esc(key)}"><span class="op r-${op}">${ic(OP_IC[op]||"commit")}${esc(op)}</span>
         <span class="fd-id"><b>${esc(e.record_id)}</b><span>${esc(e.collection)}</span></span>
         <span class="fd-msg">${esc(e.message||"")}</span>
-        <span class="fd-meta">@${e.seq} · ${esc((e.oid||"").slice(0,7))} · ${esc(e.author||"")}${when?" · "+esc(when):""}</span></button>`;}).join("")+`</div>`;
+        <span class="fd-meta" title="${esc(when(e.recorded_at))}">@${e.seq} · ${esc(e.author||"")}${e.recorded_at?" · "+esc(ago(e.recorded_at)):""}</span></button>`;}).join("")+`</div>`;
   } else {
-    h+=`<div class="ghost-pane"><div class="big">No recorded activity yet</div>Run an import or commit and the latest changes will appear here.</div>`;
+    h+=`<div class="feed"><div class="ghost-pane"><div class="big">No recorded activity yet</div>Run an import or commit and the latest changes will appear here.</div></div>`;
   }
   h+=`</div>`;
   $("inbox").innerHTML=h;
   const box=$("inbox");
+  const st=$("ibStart");if(st)st.onclick=()=>selectRecord(driftKeys()[0]);
   box.querySelectorAll(".fd").forEach(n=>n.onclick=()=>selectRecord(n.dataset.k));
   box.querySelectorAll(".dcard").forEach(c=>{
     c.onclick=e=>{if(!e.target.closest("button"))selectRecord(c.dataset.k);};
     c.onkeydown=e=>{if(e.key==="Enter"&&e.target===c)selectRecord(c.dataset.k);};});
   box.querySelectorAll("[data-review]").forEach(b=>b.onclick=e=>{e.stopPropagation();selectRecord(b.dataset.review);});
-  box.querySelectorAll("[data-adopt]").forEach(b=>b.onclick=e=>{e.stopPropagation();
-    const rec=S.records.find(r=>r.collection+":"+r.record_id===b.dataset.adopt);if(!rec)return;
-    S.sel=b.dataset.adopt;S.fromInbox=true;openAdopt(rec);});
+  const fromCard=(k,fn)=>{const rec=recOf(k);if(!rec)return;S.sel=k;S.fromInbox=true;fn(rec);};
+  box.querySelectorAll("[data-adopt]").forEach(b=>b.onclick=e=>{e.stopPropagation();fromCard(b.dataset.adopt,openAdopt);});
+  box.querySelectorAll("[data-discard]").forEach(b=>b.onclick=e=>{e.stopPropagation();fromCard(b.dataset.discard,openDiscard);});
   // fill each card with the first few changed fields (recorded vs live)
   drift.forEach(async(r,i)=>{const key=r.collection+":"+r.record_id;
     const res=await api("diff",{record:key,a:"=HEAD",b:"=live"});
@@ -1305,9 +1508,10 @@ function renderRecentHistory(){
     const one=v=>v==null?"":String(fmt(v)).replace(/\s+/g," ");
     el.innerHTML=ch.slice(0,3).map(c=>{const f=c.path||c.field||c.key||"";
       const b=("before"in c)?c.before:c.old,a=("after"in c)?c.after:c.new;
-      return `<div class="dc-row"><span class="dc-f" title="${esc(f)}">${esc(f)}</span><span class="dc-v">${b==null?"":`<span class="a" title="${esc(one(b))}">${esc(one(b))}</span>`}${a==null?"":`<span class="b" title="${esc(one(a))}">${esc(one(a))}</span>`}</span></div>`;}).join("")
+      const v=(cls,sign,val,none)=>`<span class="${cls}${val==null?" none":""}"${val==null?"":` title="${esc(one(val))}"`}><i>${sign}</i><em>${val==null?none:esc(one(val))}</em></span>`;
+      return `<div class="dc-row"><span class="dc-f" title="${esc(f)}">${wbr(f)}</span><span class="dc-v">${v("a","−",b,"absent")}${v("b","+",a,"removed")}</span></div>`;}).join("")
       +(ch.length>3?`<div class="dc-more">+${ch.length-3} more field${ch.length-3===1?"":"s"}</div>`:"");
-    const m=$("dcm"+i);if(m)m.textContent=`recorded @${r.head_seq??"HEAD"} vs live · ${ch.length} field${ch.length===1?"":"s"}`;
+    const m=$("dcm"+i);if(m)m.textContent=`${ch.length} field${ch.length===1?"":"s"}`;
   });
 }
 
@@ -1317,27 +1521,32 @@ function toggleContext(key){
   S.against.delete(S.sel);
   renderTree();
   refreshImpactBtn();
+  if(S.diffCtx&&document.querySelector("#diff .impact"))showImpact();
 }
 function refreshImpactBtn(){
   const b=$("aImpact"); if(!b)return;
   const n=[...S.against].filter(k=>k!==S.sel).length;
-  b.textContent=n?`Analyze impact (${n})`:"Analyze impact";
+  b.innerHTML=`${ic("scan")}${n?`Impact (${n})`:"Impact"}`;
   b.title=n?`Reason this change against ${n} selected record(s)`:"Reason this change against the whole system";
 }
+// "Edit on <branch>": the draft-commit entry point, shown in the record view when a draft
+// branch is the working branch (it used to be a header button that was disabled elsewhere).
+function draftBtn(){const br=selectedBranch();return br!==defaultBranch()?`<button class="btn quiet" id="aDraft">${ic("pen")}Edit on ${esc(br)}</button>`:"";}
+function bindDraftBtn(){const b=$("aDraft");if(b)b.onclick=()=>openDraftCommit();}
 
 async function selectRecord(key){
   setNav("navRecordsTab");
   S.sel=key;S.fromInbox=false;renderBranches();renderTree();
   const rec=S.records.find(r=>r.collection+":"+r.record_id===key);
   setRecHead(rec,key);
-  $("hist").innerHTML=`<div class="spin">loading history…</div>`;
-  $("diff").innerHTML=`<div class="spin">…</div>`;$("dActs").innerHTML="";$("dTitle").textContent="Diff";
+  $("hist").innerHTML=`<div class="skel" style="width:60%;margin-top:18px"></div><div class="skel" style="width:45%"></div><div class="skel" style="width:52%"></div>`;
+  $("diff").innerHTML=`<div class="spin"><span class="spinner"></span>Loading</div>`;$("dActs").innerHTML="";$("dTitle").textContent="Diff";
   const res=await api("log",{record:key,limit:60});
   S.hist=(res&&Array.isArray(res.data))?res.data:(res&&res.data&&Array.isArray(res.data.entries))?res.data.entries:[];
   renderHistory(rec);
   if(rec&&isDrift(rec.state))showDrift(rec);
   else if(S.hist.length)selectNode(S.hist[0]);
-  else $("diff").innerHTML=`<div class="ghost-pane">No versions yet. This record is <b>${esc(rec?rec.state:"")}</b>.</div>`;
+  else $("diff").innerHTML=emptyState("pick","No versions yet",`This record is <b>${esc(rec?rec.state:"")}</b>. Import or commit it to start its history.`,"");
 }
 
 function opClass(op){return op==="restore"?"restore":op==="adopt"?"adopt":op==="import"?"importt":"commit";}
@@ -1346,12 +1555,12 @@ function renderHistory(rec){
   $("histCt").textContent=S.hist.length?`${S.hist.length} version${S.hist.length>1?"s":""}`:"";
   let h=`<div class="rail">`;
   if(drift){h+=`<div class="node live" data-live="1"><div class="line"></div><div class="mk"></div>
-    <div class="msg">Live now: edited outside cfgit</div>
+    <div class="msg">Live now, edited outside cfgit</div>
     <div class="sub"><span class="op">live</span><span>uncommitted change in the database</span></div></div>`;}
-  for(const e of S.hist){const sh=(e.oid||"").slice(0,7);const when=(e.recorded_at||"").replace("T"," ").slice(0,16);const op=e.op||"commit";
+  for(const e of S.hist){const sh=(e.oid||"").slice(0,7);const op=e.op||"commit";
     h+=`<div class="node ${opClass(op)}" data-seq="${e.seq}"><div class="line"></div><div class="mk"></div>
       <div class="msg">${esc(e.message||"(no message)")}</div>
-      <div class="sub"><span class="op r-${op}">${esc(op)}</span><span>@${e.seq}</span><span>${esc(sh)}</span><span>${esc(e.author||"")}</span>${when?`<span>${esc(when)}</span>`:""}</div></div>`;}
+      <div class="sub"><span class="op r-${op}">${ic(OP_IC[op]||"commit")}${esc(op)}</span><span>@${e.seq}</span><span>${esc(sh)}</span><span>${esc(e.author||"")}</span>${e.recorded_at?`<span title="${esc(when(e.recorded_at))}">${esc(ago(e.recorded_at))}</span>`:""}</div></div>`;}
   h+=`</div>`;
   $("hist").innerHTML=h;
   $("hist").querySelectorAll(".node").forEach(n=>{
@@ -1365,21 +1574,20 @@ async function showDrift(rec){
   markNode(null,true);
   S.diffCtx={a:"=HEAD",b:"=live",left:"recorded",right:"live",empty:"No structural difference (it may be in ignored or secret fields)."};
   $("dTitle").innerHTML=`Recorded <b>@${rec.head_seq??""}</b> vs live in the database`;
-  $("dActs").innerHTML=`<button class="btn" id="aImpact">Analyze impact</button> <button class="btn go" id="aAdopt">Adopt live change</button>`;
-  $("diff").innerHTML=`<div class="spin">computing diff…</div>`;
+  $("dActs").innerHTML=draftBtn()+`<button class="btn" id="aDiscard">${ic("restore")}Discard live edit</button><button class="btn go" id="aAdopt">${ic("merge")}Adopt live edit</button>`;
+  $("diff").innerHTML=`<div class="spin"><span class="spinner"></span>Computing diff</div>`;
   const res=await api("diff",{record:S.sel,a:"=HEAD",b:"=live"});
   renderDiff(res,"recorded","live",S.diffCtx.empty);
-  // The top button adds LLM narration on demand; the deterministic panel is shown by default below.
-  $("aImpact").onclick=()=>showImpact({llm:true});
   $("aAdopt").onclick=()=>openAdopt(rec);
-  refreshImpactBtn();
+  $("aDiscard").onclick=()=>openDiscard(rec);
+  bindDraftBtn();
   showImpact();  // auto-show the deterministic system-impact panel (no LLM call)
 }
 async function showImpact(opts){
   if(!S.diffCtx)return;
   const useLlm=!!(opts&&opts.llm);  // deterministic by default; LLM narration only on request
   const against=[...S.against].filter(k=>k!==S.sel);
-  const btn=$("aImpact"); if(btn){btn.disabled=true;btn.innerHTML=`<span class="spinner"></span>${useLlm?"Narrating…":"Analyzing…"}`;}
+  const btn=$("aImpact"); if(btn&&!useLlm){btn.disabled=true;btn.innerHTML=`<span class="spinner"></span>Analyzing…`;}
   // The narration call takes a few seconds; give the clicked in-panel button its own busy state.
   const busyBtn=$("aNarrate"); if(busyBtn){busyBtn.disabled=true;busyBtn.innerHTML=`<span class="spinner"></span>Narrating…`;}
   const payload={record:S.sel,a:S.diffCtx.a,b:S.diffCtx.b,use_llm:useLlm};
@@ -1425,16 +1633,16 @@ async function showImpact(opts){
     // deterministic-only run (the default): the impact above is computed locally. Narration
     // is opt-in and DOES send the record diff to the configured provider — say so plainly.
     const prov=(S.impact&&S.impact.provider)?esc(S.impact.provider):"the configured provider";
-    llmHtml=`<div class="llm"><div class="who">LLM narration</div><div class="off">The impact above is computed locally. Narration sends this record's diff to ${prov}. <button class="btn" id="aNarrate" style="margin-left:6px">Narrate with LLM</button></div></div>`;
+    llmHtml=`<div class="llm"><div class="who">LLM narration</div><div class="off">The impact above is computed locally. Narration sends this record's diff to ${prov}. <button class="btn" id="aNarrate" style="margin-left:6px">${ic("sparkles")}Narrate with LLM</button></div></div>`;
   } else {
     llmHtml=`<div class="llm"><div class="who">LLM narration</div><div class="off">Off. Enable <span class="mono">[connections]</span> in .cfg.toml for a written explanation of what this change does to the system. Everything above is computed locally, no data leaves your machine.</div></div>`;
   }
   const scopedAgainst=[...S.against].filter(k=>k!==S.sel);
   const scopeRow=scopedAgainst.length
     ? `<div class="row"><span class="k">reasoned vs</span>${scopedAgainst.map(k=>`<span class="cat">${esc(k.split(":").pop())}</span>`).join(" ")}</div>`
-    : `<div class="row"><span class="k">reasoned vs</span><span class="off">whole system (select records on the left to scope)</span></div>`;
+    : `<div class="row"><span class="k">reasoned vs</span><span class="off">the whole system. ${kbd("⌘")} click records on the left to narrow it.</span></div>`;
   const panel=`<div class="impact">
-    <div class="ih"><span class="tt">System impact</span><span class="sp"></span><span class="risk ${risk}">${esc(risk)} risk</span></div>
+    <div class="ih">${ic("scan")}<span class="tt">System impact</span><span class="sp"></span><span class="risk ${risk}">${esc(risk)} risk</span></div>
     <div class="ib">
       <div class="sum">${esc(d.summary||"")}</div>
       <details class="imp-more"><summary>Details <b>${(d.changed_paths||[]).length}</b> changed paths · <b>${aff.length}</b> related records in <b>${gk.length}</b> collections${code.checked?` · <b>${(code.matches||[]).length}</b> code references`:""}</summary><div class="ibx">
@@ -1460,16 +1668,16 @@ async function selectNode(e){
   const idx=S.hist.findIndex(x=>x.seq===e.seq);
   const parent=idx>=0&&idx<S.hist.length-1?S.hist[idx+1]:null;
   $("dTitle").innerHTML=`Version <b>@${e.seq}</b> · ${esc((e.oid||"").slice(0,7))}`;
-  const acts=[];
-  if(parent)acts.push(`<button class="btn" id="aImpact">Analyze impact</button>`);
-  if(!isHead)acts.push(`<button class="btn warn" id="aRestore">Restore version</button>`);
-  $("dActs").innerHTML=acts.join(" ");
-  $("diff").innerHTML=`<div class="spin">loading…</div>`;
+  const acts=[draftBtn()];
+  if(parent)acts.push(`<button class="btn" id="aImpact">${ic("scan")}Impact</button>`);
+  if(!isHead)acts.push(`<button class="btn go" id="aRestore">${ic("restore")}Restore @${e.seq}</button>`);
+  $("dActs").innerHTML=acts.join("");
+  $("diff").innerHTML=`<div class="spin"><span class="spinner"></span>Loading</div>`;
   if(parent){S.diffCtx={a:"@"+parent.seq,b:"@"+e.seq,left:"@"+parent.seq,right:"@"+e.seq};
     const res=await api("diff",{record:S.sel,a:"@"+parent.seq,b:"@"+e.seq});
     renderDiff(res,"@"+parent.seq,"@"+e.seq,"No field-level change from the parent version.");}
   else{S.diffCtx=null;const res=await api("show",{record:S.sel,ref:"@"+e.seq});renderDoc(res);}
-  const ib=$("aImpact");if(ib)ib.onclick=()=>showImpact({llm:true});
+  const ib=$("aImpact");if(ib)ib.onclick=()=>showImpact();bindDraftBtn();
   const rb=$("aRestore");if(rb)rb.onclick=()=>openRestore(S.records.find(r=>r.collection+":"+r.record_id===S.sel),"@"+e.seq);
   refreshImpactBtn();
 }
@@ -1612,45 +1820,93 @@ function renderDoc(res){const d=res&&res.data?res.data:res;const doc=d&&d.doc?d.
   const txt=(typeof doc==="string")?doc:JSON.stringify(doc,null,2);
   $("diff").innerHTML=`<div class="paper doconly"><div class="paper-h"><div>document</div></div><div class="docbody">${esc(txt)}</div></div>`;}
 
-/* modals */
-function modal(html){$("modal").innerHTML=html;$("mbg").classList.add("show");syncSelectMenus($("modal"));}
+/* modals: one builder so every dialog has the same parts. Esc cancels, Enter confirms
+   (Cmd/Ctrl+Enter inside a textarea), focus lands on the first field. */
+function modal(html){$("modal").className="modal";$("modal").innerHTML=html;$("mbg").classList.add("show");syncSelectMenus($("modal"));}
+function dialog(o){
+  $("modal").className="modal"+(o.wide?" wide":"");
+  $("modal").innerHTML=`<h3><span class="mi ${o.tone||""}">${ic(o.icon||"check")}</span><span class="mt">${o.title}</span><button class="btn quiet icon mx" type="button" aria-label="Close" data-close>${ic("x")}</button></h3>
+    <div class="b">${o.body}</div>
+    <div class="f"><span class="hint">${kbd("esc")} cancel</span><button class="btn" type="button" data-close>Cancel</button><button class="btn ${o.goCls||"go"}" type="button" id="mGo">${o.go} ${kbd(o.textarea?"⌘↵":"↵")}</button></div>`;
+  $("mbg").classList.add("show");syncSelectMenus($("modal"));
+  $("modal").querySelectorAll("[data-close]").forEach(b=>b.onclick=closeModal);
+  const go=$("mGo");
+  go.onclick=async()=>{if(go.disabled)return;go.disabled=true;go.innerHTML=`<span class="spinner"></span>${esc(o.busy||"Working")}…`;await o.onGo();};
+  if(o.ready)o.ready();
+  const f=$("modal").querySelector("input,textarea");setTimeout(()=>{(f||go).focus();},40);
+}
 function closeModal(){$("mbg").classList.remove("show");if(S.fromInbox&&inActivityMode()){S.sel=null;S.fromInbox=false;}}
 $("mbg").addEventListener("click",e=>{if(e.target===$("mbg"))closeModal();});
-function openAdopt(rec){modal(`<h3>Adopt live change</h3><div class="b">
-  <div class="desc">Fold the current live value of <b>${esc(rec.record_id)}</b> into history as a new version, with attribution. The drift becomes a recorded commit.</div>
-  <div><label>Reason</label><input id="mMsg" value="adopt out-of-band edit" autocomplete="off"></div></div>
-  <div class="f"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn go" id="mGo">Adopt live change</button></div>`);
-  $("mGo").onclick=async()=>{$("mGo").disabled=true;const r=await api("adopt",{record:S.sel,message:$("mMsg").value||"adopt"});after(r,"Adopted");};}
-function openRestore(rec,ref){modal(`<h3>Restore ${esc(ref)}</h3><div class="b">
-  <div class="desc">Re-apply the <b>${esc(ref)}</b> version of <b>${esc(rec?rec.record_id:S.sel)}</b> as a new version on top. Nothing is lost: restore is non-destructive.</div>
-  <div><label>Reason</label><input id="mMsg" value="restore ${esc(ref)}" autocomplete="off"></div></div>
-  <div class="f"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn warn" id="mGo">Restore</button></div>`);
-  $("mGo").onclick=async()=>{$("mGo").disabled=true;const r=await api("restore",{record:S.sel,ref:ref,message:$("mMsg").value||("restore "+ref)});after(r,"Restored");};}
+document.addEventListener("keydown",e=>{
+  if(!modalOpen())return;
+  if(e.key==="Escape"){e.preventDefault();closeModal();return;}
+  if(e.key==="Enter"&&!e.shiftKey){const ta=e.target&&e.target.tagName==="TEXTAREA";
+    if(ta&&!(e.metaKey||e.ctrlKey))return;
+    const go=$("mGo");if(go&&!go.disabled){e.preventDefault();go.click();}}
+});
+// The free, local impact line inside a write dialog (no LLM call): risk + one-line summary.
+async function impactPreview(el,label,payload){
+  const box=$(el);if(!box)return;
+  box.innerHTML=`<div class="mh">${ic("scan")}<span>${esc(label)}</span></div><div class="skel" style="margin:4px 0;width:70%"></div>`;
+  const r=await api("impact",Object.assign({use_llm:false},payload));
+  if(!$(el))return;
+  const d=r&&r.data?r.data:null;
+  if(!d){box.innerHTML=`<div class="mh">${ic("scan")}<span>${esc(label)}</span></div><div>${esc((r&&r.message)||"Impact unavailable.")}</div>`;return;}
+  const risk=(d.risk_level||"medium").toLowerCase();
+  const paths=(d.changed_paths||[]);const aff=(d.affected_records||[]).length;
+  box.innerHTML=`<div class="mh">${ic("scan")}<span>${esc(label)}</span><span class="risk ${risk}">${esc(risk)} risk</span></div>
+    <div class="sum">${esc(d.summary||"")}</div>
+    <div>${paths.length} changed path${paths.length===1?"":"s"}${aff?` · ${aff} related record${aff===1?"":"s"}`:""}</div>`;
+}
+const recOf=key=>S.records.find(r=>r.collection+":"+r.record_id===key);
+const headRef=rec=>rec&&rec.head_seq!=null?"@"+rec.head_seq:"HEAD";
+function openAdopt(rec){const next=rec&&rec.head_seq!=null?"@"+(rec.head_seq+1):"a new version";
+  dialog({icon:"merge",tone:"acc",title:`Adopt the live edit`,go:`Adopt as ${esc(next)}`,busy:"Adopting",
+    body:`<div class="desc">Record the current live value of <b>${esc(rec.record_id)}</b> as ${esc(next)}, with you as the author. The database does not change.</div>
+      <div class="mimpact" id="mImp"></div>
+      <div class="mfield"><label for="mMsg">Reason</label><input id="mMsg" value="adopt out-of-band edit" autocomplete="off"></div>`,
+    ready:()=>impactPreview("mImp","The edit you are recording",{record:S.sel,a:"=HEAD",b:"=live"}),
+    onGo:async()=>{const r=await api("adopt",{record:S.sel,message:$("mMsg").value||"adopt"});after(r,"Adopted");}});}
+// Discard = restore the recorded head over the live edit. cfgit keeps the discarded doc in
+// the restore entry (meta.discarded_drift), so nothing is lost.
+function openDiscard(rec){const ref=headRef(rec);
+  dialog({icon:"restore",tone:"danger",title:`Discard the live edit`,go:`Restore ${esc(ref)}`,goCls:"solid-danger",busy:"Restoring",
+    body:`<div class="desc">Put <b>${esc(rec.record_id)}</b> back to recorded <b>${esc(ref)}</b>. The live edit is overwritten in the database; cfgit keeps a copy of it in the restore entry.</div>
+      <div class="mimpact" id="mImp"></div>
+      <div class="mfield"><label for="mMsg">Reason</label><input id="mMsg" value="discard out-of-band edit" autocomplete="off"></div>`,
+    ready:()=>impactPreview("mImp","What changes in the database",{record:S.sel,a:"=live",b:ref}),
+    onGo:async()=>{const r=await api("restore",{record:S.sel,ref,message:$("mMsg").value||"discard out-of-band edit",discard_drift:true});after(r,"Restored "+ref);}});}
+function openRestore(rec,ref){
+  dialog({icon:"restore",title:`Restore ${esc(ref)}`,go:`Restore ${esc(ref)}`,busy:"Restoring",
+    body:`<div class="desc">Write the <b>${esc(ref)}</b> version of <b>${esc(rec?rec.record_id:S.sel)}</b> back to the database as a new version on top. History keeps every version.</div>
+      <div class="mimpact" id="mImp"></div>
+      <div class="mfield"><label for="mMsg">Reason</label><input id="mMsg" value="restore ${esc(ref)}" autocomplete="off"></div>`,
+    ready:()=>impactPreview("mImp","What changes in the database",{record:S.sel,a:"=live",b:ref}),
+    onGo:async()=>{const r=await api("restore",{record:S.sel,ref:ref,message:$("mMsg").value||("restore "+ref)});after(r,"Restored");}});}
 function selectedBranch(){return $("branch").value||"main";}
-function openCreateBranch(){modal(`<h3>Create branch</h3><div class="b">
-  <div class="desc">Create a draft branch. This writes only cfgit branch metadata and does not mutate runtime.</div>
-  <div><label>Name</label><input id="mName" value="draft-${Date.now().toString(36)}" autocomplete="off"></div>
-  <div><label>Message</label><input id="mMsg" value="create draft branch" autocomplete="off"></div></div>
-  <div class="f"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn go" id="mGo">Create</button></div>`);
-  $("mGo").onclick=async()=>{$("mGo").disabled=true;const name=$("mName").value;const r=await api("branch_create",{name,from_branch:defaultBranch(),message:$("mMsg").value});afterBranch(r,"Branch created",name);};}
+function openCreateBranch(){
+  dialog({icon:"branch",title:"New branch",go:"Create branch",busy:"Creating",
+    body:`<div class="desc">A draft branch starts from ${esc(defaultBranch())}. It is cfgit metadata only: nothing in the database changes until a pull request merges.</div>
+      <div class="mfield"><label for="mName">Name</label><input id="mName" value="draft-${Date.now().toString(36)}" autocomplete="off" spellcheck="false"><span class="hintline" id="mNameHint">Letters, numbers, dots, dashes and slashes.</span></div>
+      <div class="mfield"><label for="mMsg">Note <span style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></label><input id="mMsg" value="" placeholder="what this branch is for" autocomplete="off"></div>`,
+    ready:()=>{const n=$("mName"),h=$("mNameHint"),go=$("mGo");n.select&&setTimeout(()=>n.select(),50);
+      n.oninput=()=>{const v=n.value.trim();const bad=!/^[A-Za-z0-9._\/-]+$/.test(v);const dup=branchNames().includes(v);
+        go.disabled=!v||bad||dup;h.className=(bad&&v)||dup?"err":"hintline";
+        h.textContent=dup?"A branch with this name exists.":(bad&&v)?"Use letters, numbers, dots, dashes or slashes.":"Letters, numbers, dots, dashes and slashes.";};},
+    onGo:async()=>{const name=$("mName").value.trim();const r=await api("branch_create",{name,from_branch:defaultBranch(),message:$("mMsg").value||"create draft branch"});afterBranch(r,"Branch created",name);}});}
 async function openDraftCommit(){
   const br=selectedBranch();
-  if(br===defaultBranch()){toast("select a non-main branch",true);return;}
-  if(!S.sel){toast("select a record first",true);return;}
+  if(br===defaultBranch()){toast("Pick a draft branch in the sidebar first",true);return;}
+  if(!S.sel){toast("Select a record first",true);return;}
   const live=await api("show",{record:S.sel,ref:"live"});
   const doc=live&&live.data&&live.data.doc?live.data.doc:{};
-  modal(`<h3>Draft commit to ${esc(br)}</h3><div class="b">
-    <div class="desc">Edit the JSON for <b>${esc(S.sel)}</b>. This stores a branch commit only; runtime changes only after PR merge.</div>
-    <div><label>Message</label><input id="mMsg" value="draft ${esc(S.sel)}" autocomplete="off"></div>
-    <div><label>Document JSON</label><textarea id="mDoc" spellcheck="false">${esc(JSON.stringify(doc,null,2))}</textarea></div></div>
-    <div class="f"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn go" id="mGo">Commit Draft</button></div>`);
-  $("mGo").onclick=async()=>{
-    $("mGo").disabled=true;
-    let doc;
-    try{doc=JSON.parse($("mDoc").value);}catch(e){toast("invalid JSON: "+e.message,true);$("mGo").disabled=false;return;}
-    const r=await api("commit",{record:S.sel,doc,branch:br,message:$("mMsg").value||"draft"});
-    afterBranch(r,"Draft committed");
-  };
+  dialog({icon:"pen",wide:true,textarea:true,title:`Edit <span class="mono">${esc(S.sel.split(":").slice(1).join(":"))}</span> on ${esc(br)}`,go:`Commit to ${esc(br)}`,busy:"Committing",
+    body:`<div class="desc">This stores a commit on <b>${esc(br)}</b> only. The database changes when its pull request merges.</div>
+      <div class="mfield"><label for="mMsg">Message</label><input id="mMsg" value="draft ${esc(S.sel)}" autocomplete="off"></div>
+      <div class="mfield"><label for="mDoc">Document JSON</label><textarea id="mDoc" spellcheck="false">${esc(JSON.stringify(doc,null,2))}</textarea><span class="hintline" id="mDocHint">Valid JSON</span></div>`,
+    ready:()=>{const t=$("mDoc"),h=$("mDocHint"),go=$("mGo");t.oninput=()=>{try{JSON.parse(t.value);h.className="hintline";h.textContent="Valid JSON";go.disabled=false;}catch(e){h.className="err";h.textContent=e.message;go.disabled=true;}};},
+    onGo:async()=>{let doc;try{doc=JSON.parse($("mDoc").value);}catch(e){toast("Invalid JSON: "+e.message,true);$("mGo").disabled=false;return;}
+      const r=await api("commit",{record:S.sel,doc,branch:br,message:$("mMsg").value||"draft"});afterBranch(r,"Draft committed");}});
 }
 async function showBranchDiff(){
   const br=selectedBranch();
@@ -1734,15 +1990,13 @@ function renderBranchesWorkspace(){
   $("hist").querySelectorAll("[data-branch-delete]").forEach(b=>b.onclick=e=>{e.stopPropagation();openDeleteBranch(b.dataset.branchDelete);});
 }
 function openDeleteBranch(name){
-  if(name===defaultBranch()){toast("default branch cannot be deleted",true);return;}
-  modal(`<h3>Delete branch</h3><div class="b">
-    <div class="desc">Delete draft branch <b>${esc(name)}</b>. Runtime records are not changed, but this branch will leave the branch list.</div>
-    <div><label>Type branch name</label><input id="mConfirm" autocomplete="off" spellcheck="false" placeholder="${esc(name)}"></div>
-  </div><div class="f"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn warn" id="mGo" disabled>Delete branch</button></div>`);
-  const confirm=$("mConfirm"), go=$("mGo");
-  confirm.oninput=()=>{go.disabled=confirm.value!==name;};
-  go.onclick=async()=>{go.disabled=true;const r=await api("branch_delete",{name});await afterDeleteBranch(r,name);};
-  confirm.focus();
+  if(name===defaultBranch()){toast("The default branch cannot be deleted",true);return;}
+  const pr=prOpenForHead(name);
+  dialog({icon:"trash",tone:"danger",title:"Delete branch",go:"Delete branch",goCls:"solid-danger",busy:"Deleting",
+    body:`<div class="desc">Delete draft branch <b>${esc(name)}</b>${pr?" and leave its open pull request without a source":""}. Nothing in the database changes; the branch and its draft commits leave the list.</div>
+      <div class="mfield"><label for="mConfirm">Type <span class="mono" style="text-transform:none;letter-spacing:0;color:var(--ink)">${esc(name)}</span> to confirm</label><input id="mConfirm" autocomplete="off" spellcheck="false" placeholder="${esc(name)}"></div>`,
+    ready:()=>{const c=$("mConfirm"),go=$("mGo");go.disabled=true;c.oninput=()=>{go.disabled=c.value!==name;};},
+    onGo:async()=>{const r=await api("branch_delete",{name});await afterDeleteBranch(r,name);}});
 }
 async function afterDeleteBranch(res,name){closeModal();
   const ok=res&&res.status==="ok";
@@ -1924,16 +2178,21 @@ function openPrModal(){
   if(br===defaultBranch()){toast("select a non-main branch",true);return;}
   S.prHead=br;renderPrWorkspace();
 }
-function openMergeModal(){
-  const br=selectedBranch();
-  const prs=S.prs.filter(p=>p.head_branch===br&&p.status==="open");
-  if(!prs.length){toast("no open PR for this branch",true);return;}
-  modal(`<h3>Merge PR</h3><div class="b">
-    <div class="desc">This is the runtime mutation path. cfgit will refuse stale heads and out-of-band drift.</div>
-    <div><label>Open PR</label><span class="selectbox branchbox"><select class="envpick" id="mPr">${prs.map(p=>`<option value="${esc(p.id)}">${esc(p.id)} · ${esc(p.message||"")}</option>`).join("")}</select></span></div>
-    <div><label>Message</label><input id="mMsg" value="merge ${esc(br)}" autocomplete="off"></div></div>
-    <div class="f"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn warn" id="mGo">Merge</button></div>`);
-  $("mGo").onclick=async()=>{$("mGo").disabled=true;const r=await api("pr_merge",{id:$("mPr").value,message:$("mMsg").value||("merge "+br)});after(r,"Merged");};
+// Merge is the one runtime write in the branch workflow, so it always confirms and says what it writes.
+function openMergeModal(head){
+  const br=head||S.prHead||selectedBranch();
+  const pr=prOpenForHead(br);
+  if(!pr){toast("No open pull request for "+br,true);return;}
+  const rows=(S.prHead===br&&S.prRows&&S.prRows.length)?S.prRows:(pr.records||[]);
+  const n=rows.length;
+  const list=rows.map(r=>{const nm=r.collection?`${r.collection}:${r.record_id}`:(typeof r==="string"?r:(r.record||JSON.stringify(r)));
+    const k=(r.changes||[]).length;return `<span>${ic("database")}${esc(nm)}${k?`<em>${k} field${k===1?"":"s"}</em>`:""}</span>`;}).join("");
+  dialog({icon:"pr",tone:"acc",title:`Merge ${esc(pr.message||br)}`,go:`Merge and write ${n} record${n===1?"":"s"}`,busy:"Merging",
+    body:`<div class="desc">This writes the draft from <b>${esc(br)}</b> into the <b>${esc(env().env)}</b> database. cfgit refuses if ${esc(pr.base_branch||defaultBranch())} moved since the pull request opened, or a record has live drift.</div>
+      ${n?`<div class="mimpact"><div class="mh">${ic("database")}<span>Records written</span></div><div class="mlist">${list}</div></div>`:""}
+      <div class="mfield"><label for="mMsg">Merge message</label><input id="mMsg" value="merge ${esc(br)}" autocomplete="off"></div>`,
+    onGo:async()=>{const r=await api("pr_merge",{id:pr.id,message:$("mMsg").value||("merge "+br)});
+      if(inPrMode())await afterPr(r,"Merged",br);else after(r,"Merged");}});
 }
 function inPrMode(){return document.querySelector(".app")?.classList.contains("pr-mode");}
 function inBranchesMode(){return document.querySelector(".app")?.classList.contains("branches-mode");}
@@ -1969,7 +2228,7 @@ function softRefresh(){const keep=S.sel, prMode=inPrMode(), branchesMode=inBranc
   return loadState(true).then(()=>{
     if(prMode){renderPrWorkspace();return;}
     if(branchesMode){renderBranchesWorkspace();return;}
-    if(activityMode){renderRecentHistory();return;}
+    if(activityMode){renderRecentHistory(true);return;}
     if(keep){selectRecord(keep);return;}
     // Records tab with nothing selected: stay put (tree already re-rendered above).
     setNav("navRecordsTab");showRecordsEmpty();
@@ -1995,7 +2254,7 @@ $("draftCommit").onclick=()=>onBranchesTab(openDraftCommit);
 $("branchDiff").onclick=()=>onBranchesTab(showBranchDiff);
 $("openPr").onclick=()=>onPrTab(openPrModal);
 $("mergePr").onclick=()=>onPrTab(openMergeModal);
-function showRecordsEmpty(){$("histCt").textContent="";$("hist").innerHTML=`<div class="ghost-pane"><div class="big">No record selected</div>Its versions will show here.</div>`;$("dTitle").textContent="";$("dActs").innerHTML="";setRecHead(null);$("diff").innerHTML=`<div class="ghost-pane"><div class="big">Pick a record</div>Select a recent entry or a record to inspect its diff. Drift shows recorded against live; a version shows against its parent.</div>`;}
+function showRecordsEmpty(){$("histCt").textContent="";$("hist").innerHTML=`<div class="ghost-pane"><div class="big">No record selected</div>Its versions will show here.</div>`;$("dTitle").textContent="";$("dActs").innerHTML="";setRecHead(null);$("diff").innerHTML=emptyState("pick","Pick a record","Select a recent entry or a record to inspect its diff. Drift shows recorded against live; a version shows against its parent.",`<span class="ib-k">${kbd("/")} to find a record</span>`);}
 $("navRecordsTab").onclick=()=>{setNav("navRecordsTab");if(!S.sel)showRecordsEmpty();else{const rec=S.records.find(r=>r.collection+":"+r.record_id===S.sel);setRecHead(rec,S.sel);}$("find").focus();};
 // keyboard: "/" finds a record, "r" refreshes, "g i" style shortcuts stay out of inputs
 document.addEventListener("keydown",e=>{
@@ -2003,6 +2262,10 @@ document.addEventListener("keydown",e=>{
   const tag=(e.target&&e.target.tagName)||"";if(/INPUT|TEXTAREA|SELECT/.test(tag))return;
   if(e.key==="/"){e.preventDefault();if(!document.querySelector(".app").classList.contains("activity-mode")&&!inPrMode()&&!inBranchesMode()){$("find").focus();}else{$("navRecordsTab").click();}}
   else if(e.key==="r"){softRefresh();}
+  else if((e.key==="j"||e.key==="k")&&!inPrMode()&&!inBranchesMode()){
+    // j/k walk the drifted records; from the Inbox, j starts the review
+    if(inActivityMode()){const q=driftKeys();if(q.length)selectRecord(e.key==="j"?q[0]:q[q.length-1]);}
+    else if(S.sel&&driftKeys().includes(S.sel))stepDrift(e.key==="j"?1:-1);}
 });
 $("navBranches").onclick=()=>renderBranchesWorkspace();
 $("navHistoryTab").onclick=()=>{S.sel=null;renderTree();renderRecentHistory();};
