@@ -290,9 +290,9 @@ UI_HTML = r"""<!doctype html>
       --paper-del:#fcebe6; --paper-del-ink:#a3341a; --paper-add:#e9f4ec; --paper-add-ink:#1d6b3a;
       --paper-del-gut:#f6dcd3; --paper-del-gutink:#b5604a; --paper-add-gut:#d8ebdd; --paper-add-gutink:#4f8a62;
       --paper-gutter:#faf8f4;
-      --glow:radial-gradient(60% 140% at 22% 0%,rgba(236,91,44,.13),transparent 70%),radial-gradient(50% 140% at 88% 0%,rgba(18,61,44,.09),transparent 70%);
+      --glow:radial-gradient(60% 140% at 22% 0%,rgba(236,91,44,.06),transparent 70%),radial-gradient(50% 140% at 88% 0%,rgba(18,61,44,.04),transparent 70%);
       --scrim:rgba(28,20,16,.32);
-      --glow-side:radial-gradient(120% 40% at 0% 0%,rgba(236,91,44,.07),transparent 70%);
+      --glow-side:radial-gradient(120% 40% at 0% 0%,rgba(236,91,44,.035),transparent 70%);
       --shadow:0 1px 2px rgba(28,20,16,.04),0 24px 48px -28px rgba(60,30,10,.32);
       --card:0 0 0 1px rgba(28,20,16,.06),0 1px 2px rgba(28,20,16,.03),0 22px 50px -32px rgba(60,30,10,.28);
     }
@@ -311,9 +311,9 @@ UI_HTML = r"""<!doctype html>
       --paper-del:#2a1414; --paper-del-ink:#ff8274; --paper-add:#10251a; --paper-add-ink:#61e396;
       --paper-del-gut:#331818; --paper-del-gutink:#c9675c; --paper-add-gut:#132c1f; --paper-add-gutink:#4fb37a;
       --paper-gutter:#0f1216;
-      --glow:radial-gradient(60% 140% at 22% 0%,rgba(236,91,44,.12),transparent 70%),radial-gradient(50% 140% at 88% 0%,rgba(97,227,150,.05),transparent 70%);
+      --glow:radial-gradient(60% 140% at 22% 0%,rgba(236,91,44,.06),transparent 70%),radial-gradient(50% 140% at 88% 0%,rgba(97,227,150,.025),transparent 70%);
       --scrim:rgba(0,0,0,.55);
-      --glow-side:radial-gradient(120% 40% at 0% 0%,rgba(236,91,44,.08),transparent 70%);
+      --glow-side:radial-gradient(120% 40% at 0% 0%,rgba(236,91,44,.04),transparent 70%);
       --shadow:0 28px 60px -28px rgba(0,0,0,.7);
       --card:0 0 0 1px rgba(255,255,255,.06),0 28px 60px -32px rgba(0,0,0,.7);
     }
