@@ -1,5 +1,10 @@
 # Upgrading
 
+## 0.6.3 → 0.6.4
+
+Nothing to change. Package metadata only: the PyPI Homepage and Documentation links now point
+at ausafmo.com.
+
 ## 0.6.2 → 0.6.3
 
 Nothing to change. `cfg ui` is redesigned: it opens on an inbox of records changed outside
