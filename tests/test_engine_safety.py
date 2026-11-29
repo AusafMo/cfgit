@@ -811,7 +811,9 @@ class FakeAdapter:
     def add_tag(self, *, collection: str, record_id: str, seq: int, tag: str) -> None:
         for row in self.history:
             if row["collection"] == collection and row["record_id"] == record_id and row["seq"] == seq:
-                row.setdefault("tags", []).append(tag)
+                tags = row.setdefault("tags", [])
+                if tag not in tags:  # like the real adapters ($addToSet / ANY)
+                    tags.append(tag)
 
     def remove_tag(self, *, collection: str, record_id: str, seq: int, tag: str) -> None:
         return None

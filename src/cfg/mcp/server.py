@@ -2,6 +2,7 @@
 """MCP server for cfgit."""
 from __future__ import annotations
 
+import inspect
 import os
 from pathlib import Path
 from typing import Annotated, Any
@@ -14,9 +15,11 @@ from cfg.interfaces.actions import ActionContext
 
 try:  # pragma: no cover - exercised when cfgit[mcp] is installed
     from mcp.server.fastmcp import FastMCP
-    from mcp.types import ToolAnnotations
 except ModuleNotFoundError:  # pragma: no cover
     FastMCP = None  # type: ignore[assignment]
+try:  # pragma: no cover - mcp before 1.9 has no tool annotations
+    from mcp.types import ToolAnnotations
+except ImportError:  # pragma: no cover
     ToolAnnotations = None  # type: ignore[assignment,misc]
 
 
@@ -101,17 +104,23 @@ def _hints(
 ) -> dict[str, Any]:
     """Tool title plus MCP behaviour hints, so clients can tell reads from writes before calling.
     destructive means it can overwrite or delete data (live docs or branch drafts); open_world
-    means it can reach a service outside the configured databases (an AI provider, PyPI)."""
-    return {
-        "title": title,
-        "annotations": ToolAnnotations(
+    means it can reach a service outside the configured databases (an AI provider, PyPI).
+    An older mcp that predates titles or annotations (kept by `pipx upgrade`) gets what it supports."""
+    hints: dict[str, Any] = {}
+    if "title" in _TOOL_PARAMS:
+        hints["title"] = title
+    if "annotations" in _TOOL_PARAMS and ToolAnnotations is not None:
+        hints["annotations"] = ToolAnnotations(
             title=title,
             readOnlyHint=read_only,
             destructiveHint=False if read_only else destructive,
             idempotentHint=idempotent,
             openWorldHint=open_world,
-        ),
-    }
+        )
+    return hints
+
+
+_TOOL_PARAMS = set(inspect.signature(FastMCP.tool).parameters)
 
 
 @mcp.tool(**_hints('Show identity and target database', read_only=True))
