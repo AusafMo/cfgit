@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/AusafMo/cfgit"
+Homepage = "https://ausafmo.com/cfgit"
 Repository = "https://github.com/AusafMo/cfgit"
 Issues = "https://github.com/AusafMo/cfgit/issues"
 Documentation = "https://github.com/AusafMo/cfgit/blob/main/docs/UPGRADING.md"

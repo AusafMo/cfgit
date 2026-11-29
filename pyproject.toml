@@ -62,10 +62,10 @@ impact = []   # kept so existing `cfgit[impact]` installs resolve; impact is bui
 dev = ["pytest>=8.0", "pytest-asyncio", "ruff", "mypy", "jsonschema>=4.18", "pgserver; python_version < '3.13'"]
 
 [project.urls]
-Homepage = "https://github.com/AusafMo/cfgit"
+Homepage = "https://ausafmo.com/cfgit"
 Repository = "https://github.com/AusafMo/cfgit"
 Issues = "https://github.com/AusafMo/cfgit/issues"
-Documentation = "https://github.com/AusafMo/cfgit#readme"
+Documentation = "https://ausafmo.com/cfgit-docs.html"
 
 [project.scripts]
 cfg = "cfg.cli.main:main"
