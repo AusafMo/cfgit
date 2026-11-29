@@ -9,9 +9,9 @@ store, and scripts and admin tools can keep writing it. cfgit sits beside it, re
 change it makes, and refuses to overwrite a change it did not record.
 
 <p align="center">
-  <img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20260802/cfgit-diff.png" alt="Live drift review with history and a line-aligned diff" width="32%" />
-  <img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20260802/cfgit-impact.png" alt="System-impact panel with LLM narration of a change" width="32%" />
-  <img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20260802/cfgit-pull-request.png" alt="A cfgit pull request over live records" width="32%" />
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-inbox-dark.png"><img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-inbox.png" alt="The cfg ui inbox: records changed outside cfgit, each with recorded against live and adopt or discard" width="32%" /></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-diff-dark.png"><img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-diff.png" alt="Reviewing a record changed outside cfgit: local impact, recorded against live, and its history" width="32%" /></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-pull-request-dark.png"><img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-pull-request.png" alt="A cfgit pull request: changed records and the diff it will write" width="32%" /></picture>
 </p>
 
 <p align="center">
