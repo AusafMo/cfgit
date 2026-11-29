@@ -353,7 +353,11 @@ UI_HTML = r"""<!doctype html>
     .side .who{gap:8px;padding:0 4px;font-size:12px;min-width:0}
     .side #whoTxt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .side-row{display:flex;align-items:center;gap:8px}
-    .side-row .ghost{flex:1;justify-content:center}
+    .side-row{justify-content:space-between}
+    .side-row .ghost.icon{width:32px;padding:0;justify-content:center;flex:0 0 auto}
+    #refresh.spinning .i{animation:spin .7s linear infinite}
+    .side-row .seg{flex:1;justify-content:stretch}
+    .side-row .seg button{flex:1;justify-content:center}
 
     /* ---- main ---- */
     .main{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0}
@@ -382,13 +386,15 @@ UI_HTML = r"""<!doctype html>
     .chip{font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;
       padding:2px 9px;border-radius:999px;border:1px solid var(--edge2);color:var(--dim);line-height:1.4}
     .chip.open{color:var(--moss);border-color:var(--moss-bg);background:var(--moss-bg)}
+    .chip.warn{color:var(--amber);border-color:var(--amber-bg);background:var(--amber-bg);cursor:help}
     .scopebar,.cmdset{display:flex;align-items:center;gap:7px;min-width:0}
     .pick{display:flex;align-items:center;gap:6px;min-width:0}
     .pick span{font-family:var(--mono);font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);white-space:nowrap}
     .selectbox{position:relative;display:inline-flex;align-items:center;min-width:0;z-index:1}
     .selectbox.open{z-index:80}
     .seg{display:flex;align-items:center;height:32px;background:var(--panel2);border:1px solid var(--edge);border-radius:999px;padding:3px;gap:2px;min-width:0}
-    .seg button{display:inline-flex;align-items:center;border:0;background:transparent;color:var(--dim);height:100%;padding:0 11px;border-radius:999px;font-size:12px;font-weight:500;cursor:pointer;line-height:1}
+    .seg button .i{width:13px;height:13px}
+    .seg button{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:var(--dim);height:100%;padding:0 11px;border-radius:999px;font-size:12px;font-weight:500;cursor:pointer;line-height:1}
     .seg button:hover{color:var(--ink)}
     .seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(28,20,16,.08),0 0 0 1px var(--edge)}
     .envpick{appearance:none;-webkit-appearance:none;height:32px;background:var(--panel);border:1px solid var(--edge2);border-radius:6px;color:var(--ink);min-width:0;
@@ -423,7 +429,7 @@ UI_HTML = r"""<!doctype html>
     .select-option .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--select-ink)}
     .branch-state{font-family:var(--mono);font-size:10.5px;color:var(--dim);line-height:32px;white-space:nowrap}
     .branch-state.open{color:var(--moss)}
-    .ghost{display:inline-flex;align-items:center;height:32px;background:var(--panel);border:1px solid var(--edge2);border-radius:999px;color:var(--ink);min-width:0;
+    .ghost{display:inline-flex;align-items:center;gap:6px;height:32px;background:var(--panel);border:1px solid var(--edge2);border-radius:999px;color:var(--ink);min-width:0;
       padding:0 14px;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap}
     .ghost:hover:not(:disabled){color:var(--ink);border-color:var(--hover);background:var(--panel)}
     .ghost:disabled{opacity:.42;cursor:default}
@@ -445,6 +451,7 @@ UI_HTML = r"""<!doctype html>
     .app.branches-mode .cols{grid-template-columns:minmax(0,1fr);grid-template-areas:"hist"}
     .app.branches-mode .records-pane,.app.branches-mode .diff-pane{display:none}
     .app.branches-mode .history-pane{border:0}
+    .app.branches-mode .history-pane>.ph,.app.pr-mode .history-pane>.ph{display:none}
     /* Branch/PR workflow buttons belong to their tab: hidden by default (Records/Activity),
        shown only when their tab's screen is active. */
     .cmd-branches,.cmd-pr{display:none}
@@ -458,9 +465,12 @@ UI_HTML = r"""<!doctype html>
     .scroll{overflow:auto;flex:1;min-height:0}
 
     /* ---- LEFT: Compass-style collection tree ---- */
-    .find{padding:12px 12px 6px;background:var(--bg);flex:0 0 auto}
-    .find input{width:100%;background:var(--panel);border:1px solid var(--edge2);border-radius:10px;
-      padding:8px 12px;font-size:12.5px;font-family:var(--mono)}
+    .find{position:relative;padding:12px 12px 6px;background:var(--chrome);flex:0 0 auto}
+    .find>.i{position:absolute;left:23px;top:21px;width:14px;height:14px;color:var(--faint);pointer-events:none}
+    .find>.kbd{position:absolute;right:21px;top:19px;pointer-events:none}
+    .find input{width:100%;height:34px;background:var(--panel);border:1px solid var(--edge2);border-radius:10px;
+      padding:0 34px 0 33px;font-size:12.5px;font-family:var(--mono)}
+    .find input:focus~.kbd{opacity:0}
     .find input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
     .find input::placeholder{color:var(--faint)}
     .filterbar{display:flex;gap:6px;padding:8px 12px 8px;flex-wrap:wrap;flex:0 0 auto;border-bottom:1px solid var(--edge)}
@@ -567,6 +577,7 @@ UI_HTML = r"""<!doctype html>
     .dh-title{display:flex;align-items:center;gap:10px;min-width:0;font-family:var(--mono);font-size:17px;font-weight:600;letter-spacing:-.02em;color:var(--ink)}
     .dh-title{flex-wrap:wrap;row-gap:4px}
     .dh-title b{min-width:0;overflow-wrap:anywhere;font-weight:600}
+    .dh-title.prose b{font-family:var(--disp);font-size:18px;letter-spacing:-.025em;line-height:1.25;overflow-wrap:break-word}
     .dh-title .tag{flex:0 0 auto;white-space:nowrap;font-family:var(--mono);font-weight:500;letter-spacing:0}
     #dActs{flex-wrap:wrap;justify-content:flex-end}
     .dhead .t{font-size:12.5px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -890,6 +901,68 @@ UI_HTML = r"""<!doctype html>
     .branchrow .muted{font-size:12px;color:var(--faint);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .branchrow .prcell{font-family:var(--mono);font-size:11px;color:var(--dim)}
     .modal .selectbox,.modal .selectbox .envpick{width:100%}
+    /* ---- branches ---- */
+    .brwork{max-width:1080px;margin:0 auto;padding:22px 26px 60px;display:flex;flex-direction:column;gap:16px}
+    .br-lede{margin:0;max-width:74ch;font-size:13.5px;line-height:1.55;color:var(--dim)}
+    .br-lede b{color:var(--ink);font-weight:600}
+    .brtable{display:flex;flex-direction:column;border-radius:16px;background:var(--panel);box-shadow:var(--card);overflow:hidden}
+    .brrow{display:grid;grid-template-columns:28px minmax(0,1.5fr) minmax(0,.8fr) minmax(0,.8fr) 150px;align-items:center;gap:14px;padding:12px 14px 12px 16px;border-bottom:1px solid var(--edge);cursor:pointer;position:relative;transition:background-color .12s}
+    .brrow:last-child{border-bottom:0}
+    .brrow:hover{background:var(--panel2)}
+    .brrow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+    .brrow.cur::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--accent)}
+    .brrow.cur .pri-ic{color:var(--accent);background:var(--accent-soft);box-shadow:none}
+    .br-id{min-width:0}
+    .br-n{display:flex;align-items:center;gap:8px;min-width:0}
+    .br-n b{font-family:var(--mono);font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .br-sub{margin-top:3px;font-family:var(--mono);font-size:10.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .tag.work{color:var(--accent);background:var(--accent-soft)}
+    .brs{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink)}
+    .brs .i{width:13px;height:13px;color:var(--dim)}
+    .brs.dim{color:var(--faint)} .brs.chg{color:var(--moss)} .brs.live{color:var(--dim)}
+    .br-a{display:flex;align-items:center;gap:4px;justify-content:flex-end}
+    .cmdset .ghost:disabled{display:none}
+    /* ---- pull requests: list + detail ---- */
+    .prlist2{display:flex;flex-direction:column;gap:18px;padding:14px 12px 24px}
+    .prsec{display:flex;flex-direction:column;gap:4px}
+    .prsec-h{display:flex;align-items:center;gap:8px;padding:0 8px 4px;font-size:11.5px;font-weight:500;color:var(--faint)}
+    .prsec-h span{font-family:var(--mono);font-size:10.5px}
+    .pri{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:12px;background:transparent;color:inherit;text-align:left;cursor:pointer;position:relative;transition:background-color .12s}
+    .pri:hover{background:var(--panel2)}
+    .pri.sel{background:var(--panel);box-shadow:var(--card)}
+    .pri-ic{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--panel2);box-shadow:inset 0 0 0 1px var(--edge);color:var(--dim)}
+    .pri.sel .pri-ic{color:var(--accent);background:var(--accent-soft);box-shadow:none}
+    .pri-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+    .pri-t b{font-size:13px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .pri-t>span{display:flex;align-items:center;gap:4px;font-family:var(--mono);font-size:10.5px;color:var(--faint);overflow:hidden;white-space:nowrap}
+    .pri-t .i{width:11px;height:11px}
+    .pri-n{font-family:var(--mono);font-size:10.5px;color:var(--moss);white-space:nowrap}
+    .pri-n.zero{color:var(--faint)}
+    .tag.open{color:var(--moss);background:var(--moss-bg)}
+    .dhead .t .i{width:11px;height:11px;vertical-align:-1px}
+    .prnote{display:flex;align-items:flex-start;gap:10px;margin:0 0 14px;padding:12px 14px;border-radius:14px;background:var(--panel);box-shadow:var(--card);font-size:12.5px;color:var(--dim);line-height:1.5}
+    .prnote>.i{margin-top:2px}
+    .prnote.ok>.i{color:var(--moss)} .prnote.warn>.i{color:var(--amber)}
+    .prnote b{display:block;color:var(--ink);font-weight:600}
+    .propen{display:flex;flex-direction:column;gap:12px;margin:0 0 14px;padding:16px;border-radius:14px;background:var(--panel);box-shadow:var(--card)}
+    .propen-t b{display:block;font-family:var(--disp);font-size:15px;font-weight:600;letter-spacing:-.015em}
+    .propen-t span{font-size:12.5px;color:var(--dim)}
+    .propen-f{display:flex;gap:8px}
+    .propen-f input{flex:1;min-width:0;height:32px;background:var(--bg);border:1px solid var(--edge2);border-radius:10px;padding:0 12px;font-family:var(--mono);font-size:12.5px}
+    .propen-f input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+    .prfiles{display:flex;flex-direction:column;margin:0 0 14px;border-radius:14px;background:var(--panel);box-shadow:var(--card);overflow:hidden}
+    .prfiles-h{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--edge);font-size:12px;font-weight:600}
+    .prfiles-h span{font-family:var(--mono);font-size:10.5px;color:var(--faint);font-weight:400}
+    .prf{display:flex;align-items:center;gap:10px;width:100%;padding:9px 14px;border:0;border-bottom:1px solid var(--edge);background:transparent;color:var(--dim);text-align:left;cursor:pointer;position:relative}
+    .prf:last-child{border-bottom:0}
+    .prf:hover{background:var(--panel2)}
+    .prf.sel{background:var(--panel2);color:var(--ink)}
+    .prf.sel::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--accent)}
+    .prf .nm{flex:1;min-width:0;font-family:var(--mono);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+    .prf .nm .c{color:var(--faint)}
+    .prf .nm .c::after{content:":"}
+    .prf .delta{font-family:var(--mono);font-size:10.5px;color:var(--moss);background:var(--moss-bg);border-radius:999px;padding:1px 8px}
+    .app.pr-mode .cmd-pr{display:none}
 
     /* ---- inbox ---- */
     .inbox{max-width:1120px;margin:0 auto;padding:26px 26px 60px;display:flex;flex-direction:column;gap:18px}
@@ -988,6 +1061,9 @@ UI_HTML = r"""<!doctype html>
       .branch-compare{grid-template-columns:1fr}
       .branch-compare .arr{display:none}
       .branchrow{grid-template-columns:1fr;align-items:start}
+      .brrow{grid-template-columns:28px minmax(0,1fr);row-gap:6px}
+      .brrow .br-c,.brrow .br-a{grid-column:2;justify-content:flex-start}
+      .brwork{padding:16px 14px 40px}
       .pr-status{grid-template-columns:1fr}
       .filterbar{overflow:auto;flex-wrap:nowrap;padding-bottom:8px}
       .fchip{flex:0 0 auto}
@@ -1070,8 +1146,8 @@ UI_HTML = r"""<!doctype html>
       <div class="side-foot">
         <div class="who" id="who"><span class="ava" id="ava">·</span><span id="whoTxt">connecting…</span><span class="chip open" id="mode"></span></div>
         <div class="side-row">
-          <button class="ghost" id="refresh" type="button" title="Reload state (r)">Refresh</button>
-          <div class="seg" id="theme" aria-label="Theme"><button data-th="light" class="on">Light</button><button data-th="dark">Dark</button></div>
+          <button class="ghost icon tip" id="refresh" type="button" data-tip="Refresh (r)" aria-label="Refresh"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+          <div class="seg" id="theme" aria-label="Theme"><button data-th="light" class="on" aria-label="Light theme"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg>Light</button><button data-th="dark" aria-label="Dark theme"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg>Dark</button></div>
         </div>
       </div>
     </aside>
@@ -1079,9 +1155,9 @@ UI_HTML = r"""<!doctype html>
       <header class="bar">
         <div class="bar-t"><div class="eyebrow" id="barEyebrow">overview</div><h1 id="barTitle">Inbox</h1></div>
         <div class="cmdset" aria-label="Branch workflow">
-          <button class="ghost cmd-branches" id="branchDiff" type="button" title="Compare current branch with main">Compare</button>
-          <button class="ghost cmd-branches" id="draftCommit" type="button" title="Commit selected record to the current branch">Commit draft</button>
-          <button class="ghost cmd-branches go" id="newBranch" type="button" title="Create a draft branch">New branch</button>
+          <button class="ghost cmd-branches" id="branchDiff" type="button" title="Compare the working branch with main"><svg class="i" aria-hidden="true"><use href="#i-compare"/></svg>Compare</button>
+          <button class="ghost cmd-branches" id="draftCommit" type="button" title="Edit the selected record on the working branch"><svg class="i" aria-hidden="true"><use href="#i-pen"/></svg>Edit record</button>
+          <button class="ghost cmd-branches go" id="newBranch" type="button" title="Create a draft branch"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>New branch</button>
           <button class="ghost cmd-pr" id="mergePr" type="button" title="Merge the open cfgit PR">Merge PR</button>
           <button class="ghost cmd-pr go" id="openPr" type="button" title="Prepare a cfgit PR for the current branch">Prepare PR</button>
         </div>
@@ -1090,7 +1166,7 @@ UI_HTML = r"""<!doctype html>
       <div class="cols">
         <section class="pane inbox-pane"><div class="scroll" id="inbox"><div class="spin">loading…</div></div></section>
         <section class="pane records-pane">
-          <div class="find"><input id="find" placeholder="Find a record  /" autocomplete="off" spellcheck="false"></div>
+          <div class="find"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="find" placeholder="Find a record" aria-label="Find a record" autocomplete="off" spellcheck="false"><span class="kbd">/</span></div>
           <div class="filterbar" id="filters"></div>
           <div class="scroll" id="tree"><div class="spin">loading…</div></div>
         </section>
@@ -1286,8 +1362,9 @@ async function loadState(isRefresh){
     const disp=w.identity_display||w.author||"";
     $("whoTxt").innerHTML=`<b>${esc(disp)}</b> · ${esc(w.env||"dev")}`;
     $("ava").textContent=initials(w.author||disp);
-    $("mode").textContent=w.identity_mode||id.mode||"open";
-    const mel=$("mode");if(mel){mel.classList.toggle("warn",!!w.open_mode_warning);mel.title=w.open_mode_warning||"";}
+    const md=w.identity_mode||id.mode||"open";
+    const mel=$("mode");if(mel){mel.textContent=w.open_mode_warning?"unaudited":md;mel.classList.toggle("warn",!!w.open_mode_warning);mel.classList.toggle("open",!w.open_mode_warning);
+      mel.title=w.open_mode_warning||("identity mode: "+md);}
     if(w.open_mode_warning&&!S._warnedOpen){S._warnedOpen=true;
       showRemedy({why:"This env writes UNAUDITED.",remedy:w.open_mode_warning,commands:[],docs:"IDENTITY_AND_ATTRIBUTION.md"});}}
   // populate env options from schema
@@ -1327,14 +1404,15 @@ function renderBranches(){
   const hasOpenPr=S.prs.some(p=>p.head_branch===sel.value&&p.status==="open");
   const branchState=$("branchState");
   if(branchState){
-    branchState.textContent=onMain?"runtime snapshot":(hasOpenPr?"PR snapshot":"draft snapshot");
+    branchState.textContent=onMain?"live":(hasOpenPr?"in review":"draft");
+    branchState.title=onMain?"Main is what runs: the records in the database":(hasOpenPr?"This branch has an open pull request":"Edits on this branch stay in cfgit until a pull request merges");
     branchState.classList.toggle("open",hasOpenPr);
   }
   $("draftCommit").disabled=onMain||!S.sel;
   $("branchDiff").disabled=onMain;
   $("openPr").disabled=onMain;
   $("mergePr").disabled=onMain||!hasOpenPr;
-  $("draftCommit").title=onMain?"Select a draft branch first":(!S.sel?"Select a record first":"Commit selected record into this branch view");
+  $("draftCommit").title=onMain?"Select a draft branch first":(!S.sel?"Select a record first":"Edit the selected record on "+sel.value);
   $("branchDiff").title=onMain?"Select a draft branch to compare with main":"Compare this branch snapshot with main";
   $("openPr").textContent=hasOpenPr?"View PR":"Prepare PR";
   $("openPr").title=onMain?"Select a draft branch first":(hasOpenPr?"Review the open pull request comparison":"Prepare a pull request comparison; opening it is explicit in the PR tab");
@@ -1378,6 +1456,7 @@ function stateChip(rec){if(!rec)return "";
   return `<span class="tag ${st==="clean"?"":dcls(rec.state)}"${style}>${st==="drift"?"changed outside cfgit":st}</span>`;}
 function setRecHead(rec,key){
   const e=$("recEyebrow"),t=$("recTitle");if(!e||!t)return;
+  t.classList.remove("prose");
   if(!rec&&!key){e.innerHTML="";t.innerHTML="";return;}
   const k=key||(rec?rec.collection+":"+rec.record_id:"");
   const q=driftKeys(),i=q.indexOf(k);
@@ -1451,8 +1530,8 @@ function renderRecentHistory(fromRefresh){
   const recent=S.recent||[];
   const sig=drift.map(r=>r.collection+":"+r.record_id+"@"+r.head_seq).join("|")+"#"+recent.map(e=>e.oid).slice(0,50).join(",");
   const wasOn=inActivityMode();
-  setNav("navHistoryTab");
   if(fromRefresh&&wasOn&&S.inboxSig===sig&&$("inbox").querySelector(".inbox"))return;
+  setNav("navHistoryTab");
   const anim=!(fromRefresh&&wasOn);
   S.inboxSig=sig;
   $("histCt").textContent=recent.length?`${recent.length} recent`:"";
@@ -1928,13 +2007,15 @@ function openCompareWorkspace(base,head){
   if(S.prHead)syncTopBranch(S.prHead);
   renderPrWorkspace();
 }
-function renderBranchesWorkspace(){
+function renderBranchesWorkspace(fromRefresh){
+  const wasOn=inBranchesMode();
+  if(fromRefresh&&wasOn&&S.brSig===prSig()+selectedBranch())return;
   setNav("navBranches");
+  S.brSig=prSig()+selectedBranch();
   const names=branchNames();
   const def=defaultBranch();
   const cur=selectedBranch();
   const drafts=draftBranches();
-  const selectedHead=(cur!==def&&names.includes(cur))?cur:(drafts[0]||"");
   $("histCt").textContent=`${names.length} branch${names.length===1?"":"es"}`;
   $("dActs").innerHTML="";
   $("dTitle").textContent="Branches";
@@ -1942,52 +2023,41 @@ function renderBranchesWorkspace(){
     const ref=branchRef(name)||{};
     const pr=prOpenForHead(name);
     const isDef=name===def;
-    const updated=(ref.updated_at||ref.created_at||"").replace("T"," ").slice(0,16);
-    const head=(ref.head_commit_id||"").slice(0,12);
-    const model=isDef?"full runtime snapshot":"main + draft overlay";
-    return `<div class="branchrow ${isDef?"default":"draft"}" data-branch="${esc(name)}">
-      <div class="branch-id">
-        <div class="branch-main"><span class="branch-dot"></span><span class="branch-name">${esc(name)}</span>${branchBadge(name)}</div>
-        <div class="branch-sub">
-          ${head?`<span>${esc(head)}</span>`:""}
-          ${ref.author?`<span>${esc(ref.author)}</span>`:""}
-          <span>${esc(model)}</span>
-        </div>
-      </div>
-      <div class="muted">${updated?`updated ${esc(updated)}`:"runtime branch"}</div>
-      <div class="prcell">${pr?`PR ${esc(pr.id)}`:"-"}</div>
-      <div class="branch-actions">
-        ${isDef?`<button class="btn" data-branch-new="${esc(name)}">New branch</button>`:`<button class="btn" data-branch-compare="${esc(name)}">${pr?"Review":"Compare"}</button><button class="btn warn" data-branch-delete="${esc(name)}">Delete</button>`}
-      </div>
+    const upd=ref.updated_at||ref.created_at||"";
+    const badges=(isDef?`<span class="tag open">default</span>`:"")+(name===cur?`<span class="tag work">working</span>`:"");
+    const status=isDef?`<span class="brs live">${ic("database")}the ${esc(env().env)} database</span>`:`<span class="brs" data-bs="${esc(name)}"><span class="skel" style="width:70px;margin:0"></span></span>`;
+    const prCell=isDef?`<span class="brs dim">base for pull requests</span>`:pr?`<button class="btn quiet" data-go-pr="${esc(name)}">${ic("pr")}PR open</button>`:`<span class="brs dim" data-bp="${esc(name)}">no pull request</span>`;
+    return `<div class="brrow ${isDef?"default":"draft"} ${name===cur?"cur":""}" data-branch="${esc(name)}" tabindex="0">
+      <span class="pri-ic">${ic("branch")}</span>
+      <div class="br-id"><div class="br-n"><b>${esc(name)}</b>${badges}</div>
+        <div class="br-sub">${ref.head_commit_id?esc(ref.head_commit_id.slice(0,10)):""}${ref.author?` · ${esc(ref.author)}`:""}${upd?` · <span title="${esc(when(upd))}">${esc(ago(upd))}</span>`:""}</div></div>
+      <div class="br-c">${status}</div>
+      <div class="br-c">${prCell}</div>
+      <div class="br-a">${isDef?(name===cur?"":`<button class="btn quiet" data-use="${esc(name)}">Make working</button>`):`<button class="btn" data-branch-compare="${esc(name)}">${ic("compare")}Compare</button><button class="btn quiet icon tip" data-tip="Delete branch" aria-label="Delete ${esc(name)}" data-branch-delete="${esc(name)}">${ic("trash")}</button>`}</div>
     </div>`;
   }).join("");
-  $("hist").innerHTML=`<div class="prwork">
-    <div class="prbox primary">
-      <div class="hd"><span class="ttl">Compare branches</span><span class="sp"></span><span class="op">preview</span></div>
-      <div class="bd">
-        ${drafts.length?`<div class="branch-compare">
-          <label class="prselect"><span class="cap">target</span><span class="selectbox"><select class="envpick prpick" id="branchCompareBase" title="Target branch">${branchOptions([def],def)}</select></span></label>
-          <span class="arr">←</span>
-          <label class="prselect"><span class="cap">source</span><span class="selectbox branchbox"><select class="envpick prpick" id="branchCompareHead" title="Source branch">${branchOptions(drafts,selectedHead)}</select></span></label>
-          <button class="btn go" id="branchCompareGo" type="button">Compare changes</button>
-        </div>`:`<div class="pr-empty">No draft branches yet. Create a branch, then compare it against ${esc(def)}.</div>`}
-      </div>
-    </div>
-    <div class="prbox">
-      <div class="hd"><span class="ttl">Branches</span><span class="sp"></span><span class="ct">${names.length}</span></div>
-      <div class="bd"><div class="branch-table">${rows}</div></div>
-    </div>
+  $("hist").innerHTML=`<div class="brwork ${wasOn?"":"rise-k"}">
+    <p class="br-lede">A draft branch holds edits until its pull request merges. Nothing in the database changes on a branch. The <b>working</b> branch is where Edit on branch commits go.</p>
+    <div class="brtable">${rows}</div>
+    ${drafts.length?"":`<div class="ib-clear">${emptyState("branch","No draft branches yet","Create one to stage edits, compare them with main, and merge them through a pull request.",`<button class="btn go" id="brNew">${ic("plus")}New branch</button>`)}</div>`}
   </div>`;
-  syncSelectMenus($("hist"));
-  const go=$("branchCompareGo");
-  if(go)go.onclick=()=>openCompareWorkspace($("branchCompareBase").value,$("branchCompareHead").value);
-  $("hist").querySelectorAll(".branchrow").forEach(row=>row.onclick=e=>{
-    if(e.target.closest("button"))return;
-    syncTopBranch(row.dataset.branch);
-  });
-  $("hist").querySelectorAll("[data-branch-new]").forEach(b=>b.onclick=e=>{e.stopPropagation();openCreateBranch();});
-  $("hist").querySelectorAll("[data-branch-compare]").forEach(b=>b.onclick=e=>{e.stopPropagation();openCompareWorkspace(def,b.dataset.branchCompare);});
-  $("hist").querySelectorAll("[data-branch-delete]").forEach(b=>b.onclick=e=>{e.stopPropagation();openDeleteBranch(b.dataset.branchDelete);});
+  const nb=$("brNew");if(nb)nb.onclick=()=>openCreateBranch();
+  const H=$("hist");
+  H.querySelectorAll(".brrow").forEach(row=>{const use=()=>{if(row.dataset.branch!==selectedBranch()){syncTopBranch(row.dataset.branch);toast(`Working branch: ${row.dataset.branch}`);renderBranchesWorkspace();}};
+    row.onclick=e=>{if(e.target.closest("button"))return;use();};
+    row.onkeydown=e=>{if(e.key==="Enter"&&e.target===row)use();};});
+  H.querySelectorAll("[data-use]").forEach(b=>b.onclick=e=>{e.stopPropagation();syncTopBranch(b.dataset.use);toast(`Working branch: ${b.dataset.use}`);renderBranchesWorkspace();});
+  H.querySelectorAll("[data-go-pr]").forEach(b=>b.onclick=e=>{e.stopPropagation();S.prHead=b.dataset.goPr;renderPrWorkspace();});
+  H.querySelectorAll("[data-branch-compare]").forEach(b=>b.onclick=e=>{e.stopPropagation();openCompareWorkspace(def,b.dataset.branchCompare);});
+  H.querySelectorAll("[data-branch-delete]").forEach(b=>b.onclick=e=>{e.stopPropagation();openDeleteBranch(b.dataset.branchDelete);});
+  // what each draft holds, compared with main
+  drafts.forEach(async n=>{const r=await api("branch_diff",{range:`${def}..${n}`});
+    const el=H.querySelector(`[data-bs="${CSS.escape(n)}"]`);if(!el)return;
+    const k=(r&&r.status==="ok"&&r.data&&r.data.records||[]).length;
+    el.className="brs"+(k?" chg":" dim");el.innerHTML=r&&r.status==="ok"?(k?`${k} record${k===1?"":"s"} changed`:"matches main"):"compare failed";
+    const pc=H.querySelector(`[data-bp="${CSS.escape(n)}"]`);
+    if(pc&&k)pc.outerHTML=`<button class="btn quiet" data-open-pr="${esc(n)}">${ic("pr")}Open PR</button>`;
+    const op=H.querySelector(`[data-open-pr="${CSS.escape(n)}"]`);if(op)op.onclick=e=>{e.stopPropagation();S.prHead=n;renderPrWorkspace();};});
 }
 function openDeleteBranch(name){
   if(name===defaultBranch()){toast("The default branch cannot be deleted",true);return;}
@@ -2013,82 +2083,48 @@ function syncTopBranch(name){
   if(sel&&[...sel.options].some(o=>o.value===name)){sel.value=name;renderBranches();}
 }
 function prRecordName(row){return `${row.collection}:${row.record_id}`;}
-function renderPrWorkspace(){
+// Pull requests: a list on the left (open PRs, then draft branches ready to open), the
+// selected one on the right with its changed records and one primary action.
+function prSig(){return S.prs.map(p=>p.id+":"+p.status).join(",")+"|"+S.branches.map(b=>b.name+":"+(b.head_commit_id||"")).join(",");}
+function pickPrHead(){
+  const def=defaultBranch(),names=branchNames(),drafts=draftBranches();
+  if(S.prHead&&S.prHead!==def&&names.includes(S.prHead))return S.prHead;
+  const open=S.prs.find(p=>p.status==="open"&&names.includes(p.head_branch));
+  if(open)return open.head_branch;
+  const cur=selectedBranch();if(cur!==def&&names.includes(cur))return cur;
+  return drafts[0]||"";
+}
+function renderPrWorkspace(fromRefresh){
+  const wasOn=inPrMode();
+  if(fromRefresh&&wasOn&&S.prSigNow===prSig())return;
   setNav("navPr");
+  S.prSigNow=prSig();
   const def=defaultBranch();
   const drafts=draftBranches();
-  const current=selectedBranch();
-  if(!S.prHead||S.prHead===def||!branchNames().includes(S.prHead))S.prHead=(current!==def&&branchNames().includes(current))?current:(drafts[0]||"");
-  S.prBase=def;
-  S.prRows=[];
-  S.prSel=0;
-  $("histCt").textContent=`${S.prs.filter(p=>p.status==="open").length} open`;
+  S.prHead=pickPrHead();S.prBase=def;S.prRows=[];S.prSel=0;
+  const openPrs=S.prs.filter(p=>p.status==="open"&&branchNames().includes(p.head_branch));
+  $("histCt").textContent=`${openPrs.length} open`;
   $("dActs").innerHTML="";
   if(!drafts.length){
-    $("hist").innerHTML=`<div class="prwork">
-      <div class="prbox"><div class="hd"><span class="ttl">Compare changes</span></div>
-        <div class="bd"><div class="pr-empty">No draft branches yet. Create a branch, commit a draft, then compare the records changed from main.</div>
-          <div class="praction"><button class="btn go" id="prCreateBranch">New branch</button></div></div></div></div>`;
-    $("dTitle").textContent="Pull requests";
-    $("diff").innerHTML=`<div class="paper"><div class="nodiff">Create a draft branch to compare it against ${esc(def)}.</div></div>`;
+    $("hist").innerHTML=emptyState("branch","No draft branches yet","A pull request starts from a draft branch. Create one, edit a record on it, then open the pull request here.",`<button class="btn go" id="prCreateBranch">${ic("plus")}New branch</button>`);
+    $("recEyebrow").innerHTML="";$("recTitle").innerHTML="";$("dTitle").textContent="";
+    $("diff").innerHTML="";
     $("prCreateBranch").onclick=()=>openCreateBranch();
     return;
   }
-  const head=S.prHead||drafts[0];
-  const openPr=prOpenForHead(head);
-  const allPrs=S.prs.filter(p=>p.status==="open");
-  const prIntent=openPr?`<div class="pr-intent open" id="prIntent">
-    <div class="topline"><span class="op r-commit">open</span><b>${esc(openPr.message||"review draft")}</b><span>PR ${esc(openPr.id)}</span></div>
-    <div class="prmeta"><span>${esc(openPr.base_branch||def)} ← ${esc(openPr.head_branch||head)}</span><span>${(openPr.records||[]).length} records captured</span></div>
-    <div class="message">${esc(openPr.message||"review draft")}</div>
-    <div class="praction"><button class="btn" id="prReload" type="button">Refresh comparison</button><button class="btn warn" id="prMergeInline" type="button">Merge pull request</button></div>
-  </div>`:`<div class="pr-intent" id="prIntent">
-    <div class="topline"><span class="op">draft</span><b>No pull request opened yet</b><span>${esc(def)} ← ${esc(head)}</span></div>
-    <div class="prmsg"><label>Pull request title</label><input id="prMsg" value="merge ${esc(head)}" autocomplete="off"></div>
-    <div class="praction"><button class="btn" id="prReload" type="button">Refresh comparison</button><button class="btn go" id="prOpenInline" type="button">Open pull request</button></div>
+  const ready=drafts.filter(n=>!prOpenForHead(n));
+  const item=(head,title,sub,badge)=>`<button class="pri ${head===S.prHead?"sel":""}" data-pr-head="${esc(head)}">
+      <span class="pri-ic">${ic(badge==="open"?"pr":"branch")}</span>
+      <span class="pri-t"><b>${esc(title)}</b><span>${sub}</span></span>${badge==="open"?`<span class="tag open">open</span>`:`<span class="pri-n" data-bn="${esc(head)}"></span>`}</button>`;
+  $("hist").innerHTML=`<div class="prlist2 ${wasOn?"":"rise-k"}">
+    ${openPrs.length?`<div class="prsec"><div class="prsec-h">Open<span>${openPrs.length}</span></div>${openPrs.map(p=>item(p.head_branch,p.message||p.head_branch,`${esc(p.base_branch||def)} ${ic("arrow-left")} ${esc(p.head_branch)} · ${(p.records||[]).length} record${(p.records||[]).length===1?"":"s"}`,"open")).join("")}</div>`:""}
+    ${ready.length?`<div class="prsec"><div class="prsec-h">Draft branches<span>${ready.length}</span></div>${ready.map(n=>{const ref=branchRef(n)||{};return item(n,n,`${esc(def)} ${ic("arrow-left")} ${esc(n)}${ref.updated_at?" · "+esc(ago(ref.updated_at)):""}`,"draft");}).join("")}</div>`:""}
   </div>`;
-  const otherPrs=allPrs.filter(p=>p.head_branch!==head);
-  const prCards=otherPrs.map(p=>`<div class="prcard">
-    <div class="prid"><span class="op r-commit">open</span><b>${esc(p.id)}</b></div>
-    <div class="subtle">${esc(p.message||"review draft")}</div>
-    <div class="prmeta"><span class="mono">${esc(p.base_branch||def)} ← ${esc(p.head_branch||"")}</span><span>${(p.records||[]).length} records</span></div>
-    <div class="praction"><button class="btn" data-pr-head="${esc(p.head_branch||"")}">View comparison</button></div>
-  </div>`).join("");
-  const prInbox=otherPrs.length?`<div class="prbox">
-      <div class="hd"><span class="ttl">Other open pull requests</span><span class="sp"></span><span class="ct">${otherPrs.length}</span></div>
-      <div class="bd prlist">${prCards}</div>
-    </div>`:"";
-  $("hist").innerHTML=`<div class="prwork">
-    <div class="compare-hero">
-      <div><div class="title">Comparing changes</div><div class="meta">${esc(def)} ← ${esc(head)}</div></div>
-      <span class="op">${openPr?"pull request":"compare"}</span>
-    </div>
-    <div class="prbox primary">
-      <div class="hd"><span class="ttl">${openPr?"Review pull request":"Compare branch"}</span><span class="sp"></span><span class="op">${openPr?"open":"draft"}</span></div>
-      <div class="bd">
-        <div class="compare-row">
-          <div class="prselect"><span class="cap">target</span><span class="branch-pill">${esc(def)}</span></div>
-          <span class="arr">←</span>
-          <label class="prselect"><span class="cap">source</span><span class="selectbox branchbox"><select class="envpick prpick" id="prHead" title="Source branch">${branchOptions(drafts,head)}</select></span></label>
-        </div>
-        <div class="mergebar" id="prMergebar"><span class="check">…</span><b>Checking comparison</b><span>${esc(def)} ← ${esc(head)}</span></div>
-        <div class="pr-status" id="prSummary"><div class="spin">computing diff…</div></div>
-        ${prIntent}
-      </div>
-    </div>
-    <div class="prbox">
-      <div class="hd"><span class="ttl">Changed records</span><span class="sp"></span><span class="ct" id="prRecordCt"></span></div>
-      <div class="bd prlist" id="prRecordList"><div class="spin">computing diff…</div></div>
-    </div>
-    ${prInbox}
-  </div>`;
-  syncSelectMenus($("hist"));
-  $("prHead").onchange=()=>{S.prHead=$("prHead").value;S.prSel=0;syncTopBranch(S.prHead);renderPrWorkspace();};
-  $("prReload").onclick=()=>loadPrComparison();
-  const openBtn=$("prOpenInline");if(openBtn)openBtn.onclick=()=>openPrFromWorkspace();
-  const mergeBtn=$("prMergeInline");if(mergeBtn)mergeBtn.onclick=()=>mergePrFromWorkspace();
-  $("hist").querySelectorAll("[data-pr-head]").forEach(b=>b.onclick=()=>{S.prHead=b.dataset.prHead;S.prSel=0;syncTopBranch(S.prHead);renderPrWorkspace();});
-  if(openPr&&$("prMsg"))$("prMsg").value=openPr.message||("merge "+head);
+  $("hist").querySelectorAll("[data-pr-head]").forEach(b=>b.onclick=()=>{S.prHead=b.dataset.prHead;S.prSel=0;syncTopBranch(S.prHead);
+    $("hist").querySelectorAll(".pri").forEach(x=>x.classList.toggle("sel",x.dataset.prHead===S.prHead));loadPrComparison();});
+  // change counts for draft branches without a PR, so "ready to open" is visible at a glance
+  ready.forEach(async n=>{const r=await api("branch_diff",{range:`${def}..${n}`});const el=$("hist").querySelector(`[data-bn="${CSS.escape(n)}"]`);
+    if(!el)return;const k=(r&&r.data&&r.data.records||[]).length;el.textContent=k?`${k} changed`:"no changes";el.classList.toggle("zero",!k);});
   loadPrComparison();
 }
 async function loadPrComparison(){
@@ -2096,82 +2132,77 @@ async function loadPrComparison(){
   const head=S.prHead;
   if(!head)return;
   const openPr=prOpenForHead(head);
-  $("dTitle").innerHTML=`Compare · <b>${esc(base)}..${esc(head)}</b>`;
+  $("recEyebrow").innerHTML=`<span>${openPr?"pull request · "+esc(openPr.id):"draft branch"}</span>`;
+  $("recTitle").classList.toggle("prose",!!openPr);
+  $("recTitle").innerHTML=`<b>${esc(openPr?(openPr.message||head):head)}</b>${openPr?`<span class="tag open">open</span>`:`<span class="op">draft</span>`}`;
+  $("dTitle").innerHTML=`<span class="mono">${esc(base)} ${ic("arrow-left")} ${esc(head)}</span>`;
   $("dActs").innerHTML="";
-  $("diff").innerHTML=`<div class="spin">computing branch diff…</div>`;
+  $("diff").innerHTML=`<div class="spin"><span class="spinner"></span>Comparing ${esc(head)} with ${esc(base)}</div>`;
   const r=await api("branch_diff",{range:`${base}..${head}`});
+  if(head!==S.prHead)return;
   if(!r||r.status!=="ok"){
     const msg=r&&r.message?r.message:"Could not compute branch diff.";
-    const mb=$("prMergebar");
-    if(mb){mb.className="mergebar warn";mb.innerHTML=`<span class="check">!</span><b>Comparison failed</b><span>${esc(msg)}</span>`;}
-    $("prSummary").innerHTML=`<span class="tag drift">error</span><span>${esc(msg)}</span>`;
-    $("prRecordList").innerHTML=`<div class="pr-empty">${esc(msg)}</div>`;
-    $("diff").innerHTML=`<div class="paper"><div class="nodiff">${esc(msg)}</div></div>`;
+    $("diff").innerHTML=`<div class="prnote warn">${ic("alert")}<div><b>Comparison failed</b><span>${esc(msg)}</span></div></div>`;
     return;
   }
   const rows=(r.data&&r.data.records)||[];
   S.prRows=rows;
   const changed=rows.length;
   const changeCount=rows.reduce((n,row)=>n+(row.changes||[]).length,0);
-  const mb=$("prMergebar");
-  if(mb){
-    mb.className="mergebar "+(changed?"ok":"warn");
-    const label=openPr?"Pull request open":(changed?"Ready to open pull request":"No changes to open");
-    const detail=changed?`${changed} changed record${changed===1?"":"s"} from ${base} to ${head}`:`${head} matches ${base}`;
-    mb.innerHTML=`<span class="check">${changed?"✓":"!"}</span><b>${esc(label)}</b><span>${esc(detail)}</span>`;
+  $("dTitle").innerHTML=`<span class="mono">${esc(base)} ${ic("arrow-left")} ${esc(head)}</span> · ${changed} record${changed===1?"":"s"} · ${changeCount} field change${changeCount===1?"":"s"}`;
+  if(openPr){
+    $("dActs").innerHTML=`<button class="btn quiet" id="prReload">${ic("refresh")}Refresh</button><button class="btn go" id="prMergeInline" ${changed?"":"disabled"}>${ic("merge")}Merge</button>`;
   }
-  $("prSummary").innerHTML=`<div class="pr-stat"><span class="num">${changed}</span><span class="cap">changed records</span></div>
-    <div class="pr-stat"><span class="num">${changeCount}</span><span class="cap">field changes</span></div>
-    <div class="pr-stat"><span class="num">${openPr?"open":(changed?"ready":"none")}</span><span class="cap">pull request</span></div>`;
-  const openBtn=$("prOpenInline"), mergeBtn=$("prMergeInline");
-  if(openBtn)openBtn.disabled=!changed||!!openPr;
-  if(mergeBtn)mergeBtn.disabled=!openPr;
-  renderPrRecordList();
-  if(rows.length)renderPrRecordDiff(Math.min(S.prSel||0,rows.length-1));
-  else $("diff").innerHTML=`<div class="paper"><div class="nodiff">No draft changes on ${esc(head)} compared with ${esc(base)}.</div></div>`;
+  let top="";
+  if(!changed){
+    top=emptyState("branch","Nothing to merge yet",`<b class="mono">${esc(head)}</b> matches ${esc(base)}. Edit a record on this branch first: pick it as the working branch, open a record, then use Edit on ${esc(head)}.`,
+      `<button class="btn" id="prUseBranch">${ic("branch")}Make it the working branch</button>`);
+  } else if(!openPr){
+    top=`<div class="propen"><div class="propen-t"><b>Open a pull request</b><span>Opening records the comparison for review. Nothing is written to the database until it merges.</span></div>
+      <div class="propen-f"><input id="prMsg" value="merge ${esc(head)}" autocomplete="off" aria-label="Pull request title"><button class="btn go" id="prOpenInline">${ic("pr")}Open pull request</button></div></div>`;
+  } else {
+    top=`<div class="prnote ok">${ic("check")}<div><b>Ready to merge</b><span>Merging writes ${changed} record${changed===1?"":"s"} to the ${esc(env().env)} database. You confirm in the next step.</span></div></div>`;
+  }
+  $("diff").innerHTML=`${top}${changed?`<div class="prfiles" id="prRecordList"></div><div id="prDiff"></div>`:""}`;
+  const ob=$("prOpenInline");if(ob)ob.onclick=()=>openPrFromWorkspace();
+  const mb=$("prMergeInline");if(mb)mb.onclick=()=>mergePrFromWorkspace();
+  const rb=$("prReload");if(rb)rb.onclick=()=>loadPrComparison();
+  const ub=$("prUseBranch");if(ub)ub.onclick=()=>{syncTopBranch(head);toast(`Working branch: ${head}`);navRecords();};
+  if(rows.length){renderPrRecordList();renderPrRecordDiff(Math.min(S.prSel||0,rows.length-1));}
 }
 function renderPrRecordList(){
   const list=$("prRecordList"); if(!list)return;
   const rows=S.prRows||[];
-  const ct=$("prRecordCt"); if(ct)ct.textContent=rows.length?`${rows.length}`:"";
-  if(!rows.length){list.innerHTML=`<div class="pr-empty">No changed records for this comparison.</div>`;return;}
-  list.innerHTML=rows.map((row,i)=>`<div class="prrec ${i===(S.prSel||0)?"sel":""}" data-i="${i}">
-    <div><div class="name">${esc(prRecordName(row))}</div><div class="lines">${esc((row.commit_id||"").slice(0,12))}</div></div>
-    <span class="delta">${(row.changes||[]).length} fields</span>
-  </div>`).join("");
-  list.querySelectorAll(".prrec").forEach(r=>r.onclick=()=>renderPrRecordDiff(+r.dataset.i));
+  list.innerHTML=`<div class="prfiles-h">Changed records<span>${rows.length}</span></div>`+rows.map((row,i)=>`<button class="prf ${i===(S.prSel||0)?"sel":""}" data-i="${i}">
+    ${ic("database")}<span class="nm"><span class="c">${esc(row.collection)}</span>${esc(row.record_id)}</span><span class="delta">${(row.changes||[]).length} field${(row.changes||[]).length===1?"":"s"}</span></button>`).join("");
+  list.querySelectorAll(".prf").forEach(r=>r.onclick=()=>renderPrRecordDiff(+r.dataset.i));
 }
 function renderPrRecordDiff(i){
   const row=(S.prRows||[])[i]; if(!row)return;
-  S.prSel=i;renderPrRecordList();
+  S.prSel=i;
+  $("prRecordList").querySelectorAll(".prf").forEach(x=>x.classList.toggle("sel",+x.dataset.i===i));
   const base=S.prBase||defaultBranch(), head=S.prHead||"";
-  $("dTitle").innerHTML=`PR diff · <b>${esc(base)}..${esc(head)}</b> · ${esc(prRecordName(row))}`;
-  renderDiff({data:{changes:row.changes||[]}},base,head,"No field-level draft changes.");
+  const box=$("prDiff");if(!box)return;
+  box.innerHTML=diffPaperHtml(row.changes||[],base,head,"No field-level draft changes.");
+  bindFolds();
 }
 async function openPrFromWorkspace(){
   const head=S.prHead;
-  if(!head){toast("select a compare branch",true);return;}
-  if(prOpenForHead(head)){toast("pull request already open for "+head,true);return;}
-  const btn=$("prOpenInline"); if(btn)btn.disabled=true;
+  if(!head){toast("Pick a draft branch",true);return;}
+  if(prOpenForHead(head)){toast("A pull request is already open for "+head,true);return;}
+  const btn=$("prOpenInline"); if(btn){btn.disabled=true;btn.innerHTML=`<span class="spinner"></span>Opening…`;}
   const msg=($("prMsg")&&$("prMsg").value)||("merge "+head);
   const r=await api("pr_create",{base:S.prBase||defaultBranch(),head,message:msg});
-  await afterPr(r,"PR opened",head);
+  await afterPr(r,"Pull request opened",head);
 }
-async function mergePrFromWorkspace(){
-  const head=S.prHead;
-  const pr=prOpenForHead(head);
-  if(!pr){toast("no open PR for this branch",true);return;}
-  const btn=$("prMergeInline"); if(btn)btn.disabled=true;
-  const msg=($("prMsg")&&$("prMsg").value)||("merge "+head);
-  const r=await api("pr_merge",{id:pr.id,message:msg});
-  await afterPr(r,"Merged",head);
-}
+function mergePrFromWorkspace(){openMergeModal(S.prHead);}
 async function afterPr(res,verb,head){closeModal();
   const ok=res&&res.status==="ok";
   toast(ok?verb:(res&&res.message?res.message:verb+" failed"),!ok);
+  showRemedy(res&&res.next);
   S.prHead=head||S.prHead;
-  await loadState();
-  renderPrWorkspace();
+  await loadState(true);
+  S.prSigNow=null;renderPrWorkspace();
 }
 function openPrModal(){
   const br=selectedBranch();
@@ -2224,16 +2255,20 @@ $("find").addEventListener("keydown",e=>{if(e.key==="Escape"){e.target.value="";
 // button and by auto-refresh so new drift/branches/PRs (created in a terminal or another
 // tab) show up without a manual reload.
 function inActivityMode(){return $("navHistoryTab")?.classList.contains("on");}
-function softRefresh(){const keep=S.sel, prMode=inPrMode(), branchesMode=inBranchesMode(), activityMode=inActivityMode();
+const recSig=k=>{const r=recOf(k);return r?r.state+"@"+r.head_seq:"";};
+function softRefresh(manual){const keep=S.sel, prMode=inPrMode(), branchesMode=inBranchesMode(), activityMode=inActivityMode(), before=keep?recSig(keep):null;
+  const rb=$("refresh");if(manual&&rb)rb.classList.add("spinning");
   return loadState(true).then(()=>{
-    if(prMode){renderPrWorkspace();return;}
-    if(branchesMode){renderBranchesWorkspace();return;}
-    if(activityMode){renderRecentHistory(true);return;}
-    if(keep){selectRecord(keep);return;}
+    if(rb)setTimeout(()=>rb.classList.remove("spinning"),300);
+    if(prMode){renderPrWorkspace(!manual);return;}
+    if(branchesMode){renderBranchesWorkspace(!manual);return;}
+    if(activityMode){renderRecentHistory(!manual);return;}
+    // an open record only re-renders when its state or head moved, so a reader is never yanked
+    if(keep){if(manual||before!==recSig(keep))selectRecord(keep);else{setRecHead(recOf(keep),keep);}return;}
     // Records tab with nothing selected: stay put (tree already re-rendered above).
-    setNav("navRecordsTab");showRecordsEmpty();
+    setNav("navRecordsTab");if(!$("diff").querySelector(".empty-st"))showRecordsEmpty();
   });}
-$("refresh").onclick=()=>softRefresh();
+$("refresh").onclick=()=>softRefresh(true);
 // Auto-refresh: pick up out-of-band changes without a manual reload. We skip while a modal
 // is open or a diff/impact panel is loading so we never yank the view out from under you.
 function modalOpen(){return $("mbg").classList.contains("show");}
@@ -2255,13 +2290,14 @@ $("branchDiff").onclick=()=>onBranchesTab(showBranchDiff);
 $("openPr").onclick=()=>onPrTab(openPrModal);
 $("mergePr").onclick=()=>onPrTab(openMergeModal);
 function showRecordsEmpty(){$("histCt").textContent="";$("hist").innerHTML=`<div class="ghost-pane"><div class="big">No record selected</div>Its versions will show here.</div>`;$("dTitle").textContent="";$("dActs").innerHTML="";setRecHead(null);$("diff").innerHTML=emptyState("pick","Pick a record","Select a recent entry or a record to inspect its diff. Drift shows recorded against live; a version shows against its parent.",`<span class="ib-k">${kbd("/")} to find a record</span>`);}
+function navRecords(){$("navRecordsTab").click();}
 $("navRecordsTab").onclick=()=>{setNav("navRecordsTab");if(!S.sel)showRecordsEmpty();else{const rec=S.records.find(r=>r.collection+":"+r.record_id===S.sel);setRecHead(rec,S.sel);}$("find").focus();};
 // keyboard: "/" finds a record, "r" refreshes, "g i" style shortcuts stay out of inputs
 document.addEventListener("keydown",e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||modalOpen())return;
   const tag=(e.target&&e.target.tagName)||"";if(/INPUT|TEXTAREA|SELECT/.test(tag))return;
   if(e.key==="/"){e.preventDefault();if(!document.querySelector(".app").classList.contains("activity-mode")&&!inPrMode()&&!inBranchesMode()){$("find").focus();}else{$("navRecordsTab").click();}}
-  else if(e.key==="r"){softRefresh();}
+  else if(e.key==="r"){softRefresh(true);}
   else if((e.key==="j"||e.key==="k")&&!inPrMode()&&!inBranchesMode()){
     // j/k walk the drifted records; from the Inbox, j starts the review
     if(inActivityMode()){const q=driftKeys();if(q.length)selectRecord(e.key==="j"?q[0]:q[q.length-1]);}
