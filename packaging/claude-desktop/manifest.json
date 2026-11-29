@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "cfgit",
   "display_name": "cfgit",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "Git-style versioning for live database records: status, diff, preview, commit, promote and restore through drift-guarded writes.",
   "long_description": "cfgit versions records in a live MongoDB or Postgres datastore without owning it. Every write goes through a drift-guarded, transactional path and becomes a history version you can diff, promote between environments, and restore. Point it at your project's .cfg.toml.",
   "author": { "name": "Mohammad Ausaf", "url": "https://github.com/AusafMo" },
