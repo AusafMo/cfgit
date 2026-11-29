@@ -9,8 +9,8 @@ store, and scripts and admin tools can keep writing it. cfgit sits beside it, re
 change it makes, and refuses to overwrite a change it did not record.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-diff-dark.png"><img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-diff.png" alt="Reviewing a record changed outside cfgit: recorded against live, with its history" width="32%" /></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-impact-dark.png"><img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-impact.png" alt="System-impact panel: risk, changed paths and related records, computed locally" width="32%" /></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-inbox-dark.png"><img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-inbox.png" alt="The cfg ui inbox: records changed outside cfgit, each with recorded against live and adopt or discard" width="32%" /></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-diff-dark.png"><img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-diff.png" alt="Reviewing a record changed outside cfgit: local impact, recorded against live, and its history" width="32%" /></picture>
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-pull-request-dark.png"><img src="https://storage.googleapis.com/ausaf-public/portfolio-assets/cfgit-20261129/cfgit-pull-request.png" alt="A cfgit pull request: changed records and the diff it will write" width="32%" /></picture>
 </p>
 
