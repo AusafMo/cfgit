@@ -75,3 +75,55 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" cfgit.mcpb --clobber
+
+  # Lists the release on registry.modelcontextprotocol.io as io.github.AusafMo/cfgit. The
+  # registry checks ownership by finding the README's mcp-name line in PyPI's description.
+  mcp-registry:
+    name: Publish to the MCP Registry
+    runs-on: ubuntu-latest
+    needs: publish-cfgit
+    if: github.event_name == 'release'
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.9
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check server.json matches the release
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          jq -e --arg v "$version" '.version == $v and all(.packages[]; .version == $v)' server.json
+      - name: Wait for PyPI to serve this version
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for _ in $(seq 1 30); do
+            if curl -fsS "https://pypi.org/pypi/cfgit/$version/json" \
+                | jq -e '.info.description | contains("mcp-name: io.github.AusafMo/cfgit")' >/dev/null; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "PyPI never served cfgit $version with the mcp-name line" >&2
+          exit 1
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+      - name: Log in with GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+      - name: Publish server.json
+        run: ./mcp-publisher publish

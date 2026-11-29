@@ -1,5 +1,7 @@
 # cfgit
 
+<!-- mcp-name: io.github.AusafMo/cfgit -->
+
 Git-style version control for records that live in your database, without moving them.
 
 cfgit gives history, diff, rollback, tags, promotion between environments and drift detection
@@ -50,6 +52,10 @@ events, logs or high-write tables.
   <br>
   <a href="https://cursor.com/install-mcp?name=cfgit&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJjZmdpdFttY3AsbW9uZ28scG9zdGdyZXNdIiwiY2ZnLW1jcCJdfQ%3D%3D"><img alt="Add to Cursor" src="https://img.shields.io/badge/Cursor-Add_MCP-EC5B2C?style=for-the-badge&labelColor=2B2420&logo=cursor&logoColor=white" height="32"></a>&nbsp;&nbsp;
   <a href="https://github.com/AusafMo/cfgit/releases/latest/download/cfgit.mcpb"><img alt="Install in Claude Desktop" src="https://img.shields.io/badge/Claude_Desktop-Install-EC5B2C?style=for-the-badge&labelColor=2B2420&logo=claude&logoColor=white" height="32"></a>
+</p>
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/AusafMo/cfgit"><img alt="cfgit MCP server on Glama" src="https://glama.ai/mcp/servers/AusafMo/cfgit/badges/score.svg"></a>
 </p>
 
 Or from a terminal (each installs the MCP server and the cfgit skill):

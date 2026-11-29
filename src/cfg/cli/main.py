@@ -56,6 +56,17 @@ def main(argv: list[str] | None = None) -> int:
             )
         raise
     args.json = _resolve_json_mode(explicit_json=bool(args.json or json_mode))
+    if args.cmd == "mcp":
+        # the server pins the config it starts with, so --config-file must land in CFG_CONFIG first
+        if args.config_file:
+            os.environ["CFG_CONFIG"] = args.config_file
+        try:
+            from cfg.mcp.server import main as mcp_main
+        except ModuleNotFoundError as exc:
+            print(exc, file=sys.stderr)
+            return EXIT_ARG
+        mcp_main()
+        return EXIT_OK
     if args.cmd == "demo":
         from cfg import demo
 
@@ -344,6 +355,8 @@ def _parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--host", default="127.0.0.1")
     p_ui.add_argument("--port", type=int, default=8765)
     p_ui.add_argument("--no-open", action="store_true")
+
+    sub.add_parser("mcp", help="run the MCP server over stdio (same as cfg-mcp; needs the [mcp] extra)")
 
     p_demo = sub.add_parser("demo", help="try cfgit on a throwaway database with sample configs (nothing to set up)")
     p_demo.add_argument("--step", action="store_true", help="wait for Enter between steps")

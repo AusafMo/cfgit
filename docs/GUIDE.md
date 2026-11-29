@@ -315,9 +315,12 @@ cfg ui
 Run the MCP server:
 
 ```bash
-cfg-mcp                              # installed with the [mcp] extra
+cfg-mcp                              # installed with the [mcp] extra (same as `cfg mcp`)
 uvx --from 'cfgit[mcp,mongo,postgres]' cfg-mcp      # or without installing
 ```
+
+It is also listed on the [MCP Registry](https://registry.modelcontextprotocol.io) as
+`io.github.AusafMo/cfgit`, so clients that install from the registry can add it by name.
 
 Add it to an agent:
 
