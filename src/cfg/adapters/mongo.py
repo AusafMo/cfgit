@@ -22,6 +22,7 @@ from cfg.adapters.base import (
     history_env_mismatch_message,
 )
 from cfg.core.config import ProjectConfig
+from cfg.core.paths import carry_missing
 from cfg.core.hashing import hash_doc, preserve_ignored, strip_for_hash
 
 try:  # pragma: no cover - exercised only when mongo extra is installed
@@ -682,11 +683,9 @@ class MongoAdapter:
 
         # ignored content keeps its live value (it is never hashed, diffed or written)
         effective = preserve_ignored(self._runtime_doc(collection, record_id, doc), current, coll)
+        # a secret history never stored keeps its live value (in each list element too)
         for path in coll.secret_fields:
-            if _get_path(effective, path) is None:
-                secret_value = _get_path(current, path)
-                if secret_value is not None:
-                    _set_path(effective, path, secret_value)
+            carry_missing(effective, current, path)
 
         protected = {"_id", *coll.ignore_fields}
         set_doc = {k: v for k, v in effective.items() if k not in protected}
@@ -762,27 +761,6 @@ def _other_env_names(*env_lists: Any, current: str) -> list[str]:
             if name and name != current:
                 seen.add(name)
     return sorted(seen)
-
-
-def _get_path(doc: dict[str, Any], dotted: str) -> Any:
-    cur: Any = doc
-    for part in dotted.split("."):
-        if not isinstance(cur, dict) or part not in cur:
-            return None
-        cur = cur[part]
-    return cur
-
-
-def _set_path(doc: dict[str, Any], dotted: str, value: Any) -> None:
-    cur: Any = doc
-    parts = dotted.split(".")
-    for part in parts[:-1]:
-        nxt = cur.get(part)
-        if not isinstance(nxt, dict):
-            nxt = {}
-            cur[part] = nxt
-        cur = nxt
-    cur[parts[-1]] = value
 
 
 _COMMIT_ATTEMPTS = 3

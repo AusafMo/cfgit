@@ -28,6 +28,7 @@ from cfg.core.config import (
 )
 from cfg.core.engine import Engine, RecordRef, SecretBlocked
 from cfg.core.hashing import hash_doc, preserve_ignored
+from cfg.core.paths import carry_missing
 from cfg.core.identity import Identity
 
 
@@ -762,17 +763,7 @@ class FakeAdapter:
                 current = self.records[key]
                 updated = preserve_ignored(new_doc, current, self.project.collection(collection))
                 for path in self.project.collection(collection).secret_fields:
-                    parts = path.split(".")
-                    src: Any = current
-                    for part in parts:
-                        src = src.get(part) if isinstance(src, dict) else None
-                    if src is None:
-                        continue
-                    dst: Any = updated
-                    for part in parts[:-1]:
-                        dst = dst.setdefault(part, {}) if isinstance(dst, dict) else None
-                    if isinstance(dst, dict) and dst.get(parts[-1]) is None:
-                        dst[parts[-1]] = deepcopy(src)
+                    carry_missing(updated, current, path)
                 self.records[key] = updated
         if make_head:
             self.heads[key] = stored

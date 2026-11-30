@@ -2044,19 +2044,12 @@ def _with_live_secrets(doc: dict[str, Any], live: dict[str, Any] | None, coll: C
     the adapter carries the live values over, so validate with those values back in."""
     if not live or not coll.secret_fields:
         return doc
+    from cfg.core.paths import carry_missing
+
     out = deepcopy(doc)
+    # exactly what the adapters carry over (missing or null, in each list element too)
     for path in coll.secret_fields:
-        parts = path.split(".")
-        src: Any = live
-        for part in parts:
-            src = src.get(part) if isinstance(src, dict) else None
-        if src is None:
-            continue
-        dst: Any = out
-        for part in parts[:-1]:
-            dst = dst.setdefault(part, {}) if isinstance(dst, dict) else None
-        if isinstance(dst, dict) and dst.get(parts[-1]) is None:  # adapters carry over missing or null
-            dst[parts[-1]] = deepcopy(src)
+        carry_missing(out, live, path)
     return out
 
 
@@ -2158,6 +2151,13 @@ def promoted_doc(
             if key not in hashed:
                 out[key] = deepcopy(value)
     for path in (*coll.ignore_paths, *coll.secret_fields, *coll.promote_ignore):
+        if "[]" in path:   # every list element (cfg.core.paths): the target's value per element
+            from cfg.core.paths import drop_path, get_at, locations, set_at
+
+            drop_path(out, path)
+            for loc in locations(target_live, path) if target_live is not None else ():
+                set_at(out, loc, deepcopy(get_at(target_live, loc)[1]))
+            continue
         value = _get_dotted(target_live, path) if target_live is not None else _MISSING
         if value is _MISSING:
             _drop_dotted(out, path)
