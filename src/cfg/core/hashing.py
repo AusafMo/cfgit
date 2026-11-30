@@ -13,6 +13,7 @@ import unicodedata
 from typing import Any
 
 from cfg.core.config import CollectionConfig
+from cfg.core.paths import drop_path, get_at, locations, set_at
 
 
 def stored_doc(doc: dict[str, Any], coll: CollectionConfig) -> dict[str, Any]:
@@ -65,11 +66,10 @@ def preserve_ignored(new_doc: dict[str, Any], current: dict[str, Any], coll: Col
         if _ignored_key(key, coll):
             out[key] = deepcopy(value)
     for path in coll.ignore_paths:
-        found, value = _find_path(current, path)
-        if found:
-            _put_path(out, path, deepcopy(value))
-        else:
-            _drop_path(out, path)
+        # the live value at every place the path names (each list element for `name[]`), only
+        drop_path(out, path)
+        for loc in locations(current, path):
+            set_at(out, loc, deepcopy(get_at(current, loc)[1]))
     return out
 
 
@@ -77,36 +77,8 @@ def _ignored_key(key: str, coll: CollectionConfig) -> bool:
     return key in coll.ignore_fields or any(fnmatch.fnmatchcase(key, pat) for pat in coll.ignore_patterns)
 
 
-def _find_path(doc: dict[str, Any], dotted: str) -> tuple[bool, Any]:
-    cur: Any = doc
-    for part in [p for p in dotted.split(".") if p]:
-        if not isinstance(cur, dict) or part not in cur:
-            return False, None
-        cur = cur[part]
-    return True, cur
-
-
-def _put_path(doc: dict[str, Any], dotted: str, value: Any) -> None:
-    parts = [p for p in dotted.split(".") if p]
-    cur: Any = doc
-    for part in parts[:-1]:
-        if not isinstance(cur.get(part), dict):
-            cur[part] = {}
-        cur = cur[part]
-    cur[parts[-1]] = value
-
-
 def _drop_path(doc: dict[str, Any], dotted: str) -> None:
-    parts = [p for p in dotted.split(".") if p]
-    if not parts:
-        return
-    cur: Any = doc
-    for part in parts[:-1]:
-        if not isinstance(cur, dict) or part not in cur:
-            return
-        cur = cur[part]
-    if isinstance(cur, dict):
-        cur.pop(parts[-1], None)
+    drop_path(doc, dotted)
 
 
 def _normalize(value: Any) -> Any:

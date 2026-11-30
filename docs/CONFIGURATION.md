@@ -80,14 +80,18 @@ Fields:
 - `live_when`: selector for the live record when multiple rows or docs share an id.
 - `ignore_fields`: top-level fields cfgit does not version.
 - `ignore_patterns`: top-level glob patterns cfgit does not version.
-- `ignore_paths`: dotted nested paths cfgit does not version (e.g. `meta.migrated_at`).
+- `ignore_paths`: dotted nested paths cfgit does not version (e.g. `meta.migrated_at`). Inside a
+  list of sub-documents, name the list with `[]`: `endpoints[].stats` is `stats` in every element
+  of `endpoints`. A trailing `[]` (`aliases[]`) names the list itself.
 
 Ignored content is left out of hashes, diffs, dry-runs and history comparisons, and cfgit
 never changes it: on every write (commit, bulk, import, restore, promote, merge) the live value
 is kept, a value sent in the payload is dropped, and an ignored field missing from the payload
 is not deleted. Use these for fields your application owns (timestamps, backups, migration
 markers).
-- `secret_fields`: dotted paths stripped from stored history.
+- `secret_fields`: dotted paths stripped from stored history, `[]` included as above (the secret
+  refusal and `cfg doctor` print paths in this form). On every write the live value comes back
+  wherever the payload has none, in each list element too; a list element is never invented.
 - `validate`: optional write-time validator, see below.
 - `promote_ignore`: dotted paths `cfg promote` never copies between envs (endpoints, keys,
   env-local ids); the target keeps its own values.
