@@ -1,6 +1,6 @@
 [project]
 name = "cfgit-impact"
-version = "0.6.6"
+version = "0.6.7"
 description = "Deprecated: impact analysis is built into cfgit>=0.6 (cfg.impact). This package only re-exports it for old imports."
 readme = "README.md"
 requires-python = ">=3.11"
