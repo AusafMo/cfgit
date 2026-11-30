@@ -1,5 +1,13 @@
 # Upgrading
 
+## 0.6.6 → 0.6.7
+
+Nothing to change. Fixed: `secret_fields` and `ignore_paths` now reach into lists of
+sub-documents with `[]` (`endpoints[].auth.api_key` is `auth.api_key` in every element of
+`endpoints`), the form the secret refusal and `cfg doctor` already printed. Before, such a path
+stripped nothing, so pasting it left the record refused. On every write the live value comes back
+in each element; a list element is never invented. Paths without `[]` behave as before.
+
 ## 0.6.5 → 0.6.6
 
 - The `[mcp]` extra now needs `mcp>=1.10`, the first version with tool titles and behaviour hints.
